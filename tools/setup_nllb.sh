@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../apps/whisper-server"
 
 if [ ! -x .venv/bin/python ]; then
-  echo "Falta el entorno de Python. Primero:  cd apps/whisper-server && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+  echo "Falta el entorno de Python. Primero:  npm run setup"
   exit 1
 fi
 
@@ -20,7 +20,7 @@ else
   echo "2/3 Descargando y convirtiendo facebook/nllb-200-distilled-600M a int8 (unos minutos)…"
   mkdir -p models
   if ! .venv/bin/ct2-transformers-converter --model facebook/nllb-200-distilled-600M \
-        --quantization int8 --output_dir "$OUT" --force; then
+        --revision f8d333a098d19b4fd9a8b18f94170487ad3f821d --quantization int8 --output_dir "$OUT" --force; then
     echo
     echo "La conversión falló (puede ser una versión de transformers que CTranslate2 aún no admite)."
     echo "Alternativa sin convertir (más lenta):  npm start -- --translate transformers"

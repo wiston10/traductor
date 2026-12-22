@@ -1,21 +1,31 @@
 # Apuntador de interpretación (versión web)
 
 Página única para que el intérprete vea, en tiempo real, lo que dice el predicador
-y una traducción automática. Gratis, sin claves de API ni servidor.
+y una traducción automática. Gratis y sin claves de API.
 
-## Requisitos
+Lo normal es usarla con el servidor del Mac (`Traductor.command` o `npm start`, ver el README principal):
+la voz se reconoce y se traduce en el propio ordenador. También funciona **sin servidor**, solo con Chrome,
+sabiendo que entonces el audio se envía a Google.
+
+## Archivos
+`index.html` es la página del operador; `js/glosario.js` y `js/enlace.js`, sus dos piezas con pruebas propias
+(términos y conexión con el servidor). `oyente.html`, `sala.html` y `corregir.html` las sirve el servidor.
+Si mueves o publicas la página, copia también la carpeta `js`.
+
+## Requisitos sin servidor (voz de Chrome)
 - Google Chrome 138+ (o Microsoft Edge 148+) en un **ordenador** (no móvil).
 - Internet para el reconocimiento de voz (lo hace el navegador).
 - La traducción corre en el propio ordenador; la primera vez descarga el modelo del idioma.
 
-## Uso
+## Uso sin servidor
 1. Abre la página en Chrome:
    - en local: `cd apps/web && python3 -m http.server 8080` y abre http://localhost:8080
    - o publícala gratis en GitHub Pages / Netlify (debe ser https).
-2. Elige idiomas (por defecto Alemán → Español) y pulsa **Empezar**.
+2. En **Voz** elige **Chrome**, elige idiomas (por defecto Alemán → Español) y pulsa **Empezar**.
 3. Permite el micrófono.
-4. En **Ajustes** edita el glosario de términos de la iglesia. Va por secciones según el
-   par de idiomas (`[de>es]`, `[fr>es]`, `[en>es]`…); solo se aplica la del par activo.
+4. En **Ajustes → Tus términos** escribe los nombres de tu iglesia: a la izquierda lo que se dice, a la
+   derecha lo que hay que escribir. Con el servidor se aplican también a los móviles. «Editar todos los
+   idiomas como texto» muestra las secciones por pareja de idiomas (`[de>es]`, `[fr>es]`…).
 
 ## Con la transmisión en vivo al lado
 1. Pega el enlace del directo (YouTube, Vimeo, Facebook…) y pulsa **Mostrar al lado**.
@@ -45,4 +55,5 @@ La calidad depende sobre todo del audio: mejor un cable desde la mesa de sonido
 - Teclado: ↑/↓ cambia la velocidad, **Fin** = al día. Si mueves el texto con la rueda del ratón,
   el desplazamiento automático se pausa 6 segundos.
 - Idiomas: alemán, alemán (Suiza), francés, francés (Suiza), inglés, español, italiano, portugués.
-  El motor Whisper es solo para alemán y suizo alemán; para francés e inglés se usa el motor Chrome.
+  El Whisper por defecto es solo para alemán y suizo alemán. Para otra prédica, arranca con
+  `npm start -- --model turbo --language fr` (en este ordenador) o usa la voz de Chrome (envía el audio a Google).

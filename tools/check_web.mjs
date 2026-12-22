@@ -17,4 +17,9 @@ for (const [dir, file] of dirs.flatMap((d) => readdirSync(d).filter((f) => f.end
   if (inline) { bad++; console.error(`FALLA ${file}: ${inline.length} manejadores en el HTML (usar addEventListener)`); }
   if (!bad) console.log(`OK    ${dir.split("/").filter(Boolean).pop()}/${file} (${scripts.length} script)`);
 }
+const js = new URL("../apps/web/js/", import.meta.url).pathname;
+for (const file of readdirSync(js).filter((f) => f.endsWith(".js"))) {
+  try { new Function(readFileSync(join(js, file), "utf8")); console.log(`OK    js/${file}`); }
+  catch (e) { bad++; console.error(`FALLA js/${file}: ${e.message}`); }
+}
 process.exit(bad ? 1 : 0);

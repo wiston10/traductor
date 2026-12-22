@@ -1,2 +1,2 @@
 # Motor MLX (Apple). Opcional: solo para --engine mlx
-mlx-whisper>=0.4.3
+mlx-whisper==0.4.3

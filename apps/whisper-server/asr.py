@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import time
 import zlib
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from model_versions import load_with_cache, revision_for
 from segmenter import SAMPLE_RATE
 
 log = logging.getLogger("whisper-server")
@@ -111,9 +113,24 @@ def is_hallucination(text: str) -> bool:
     return not t or any(h in t for h in HALLUCINATIONS)
 
 
+def drop_reason(text: str, prompt: str = "") -> str:
+    """Por qué se descarta este texto en vez de mostrarlo («» = no se descarta)."""
+    if not text.strip(" .!?…"):
+        return "vacío"
+    if is_hallucination(text):
+        return "alucinación"
+    if echoes_prompt(text, prompt):
+        return "eco del vocabulario"
+    # Las listas solo son sospechosas si se le dio una lista a Whisper (--vocab). Sin ella son
+    # frases reales: «Liebe, Freude, Friede, Geduld…» (Gálatas 5:22) no se puede perder.
+    if prompt and looks_like_list(text):
+        return "lista del vocabulario"
+    return ""
+
+
 def should_drop(text: str, prompt: str = "") -> bool:
     """¿Se descarta este texto en vez de mostrarlo?"""
-    return is_hallucination(text) or echoes_prompt(text, prompt) or looks_like_list(text)
+    return bool(drop_reason(text, prompt))
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +139,10 @@ def should_drop(text: str, prompt: str = "") -> bool:
 class _Base:
     """Lo común: una inferencia a la vez y las opciones medibles."""
     prompt_text = ""        # vocabulario fijo (si se activó --vocab)
+    state = "ready"         # ready | loading | error (solo cambia si corre en su propio proceso)
+    error = ""
+    restarts = 0
+    can_restart = False     # un hilo atascado no se puede parar; un proceso sí
 
     def __init__(self, beams: int = 1, context: str = "none"):
         self.beams = max(1, int(beams))
@@ -138,6 +159,12 @@ class _Base:
         if self.context == "confirmed" and previous:
             return context_tail(previous)
         return ""
+
+    async def ready(self) -> None:
+        """Espera a que el modelo esté cargado (en un hilo, ya lo está desde el arranque)."""
+
+    def close(self) -> None:
+        """Al cerrar el servidor."""
 
     async def transcribe(self, audio: np.ndarray, final: bool = True, previous: str = "") -> str:
         async with self.lock:  # un solo modelo: una inferencia a la vez
@@ -163,12 +190,13 @@ class Transcriber(_Base):
                 device = "cpu"
         dtype = torch.float16 if device in ("mps", "cuda") else torch.float32
         log.info("Cargando %s en %s (%s)… la primera vez se descarga (~1,6 GB)", model_id, device, dtype)
-        self.pipe = pipeline(
+        self.pipe = load_with_cache(model_id, lambda: pipeline(
             "automatic-speech-recognition",
             model=model_id,
+            revision=None if os.path.isdir(model_id) else revision_for(model_id),
             torch_dtype=dtype,
             device=device,
-        )
+        ))
         self.language = language
         # Vocabulario opcional: Whisper lo usa como "contexto previo" y reconoce
         # mejor esos nombres. Máximo ~200 tokens (límite de Whisper).

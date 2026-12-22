@@ -20,24 +20,31 @@ no hace falta Python, Node ni Docker.
    (con su `.htaccess` dentro). La carpeta `datos` tiene que poder escribirse.
 4. Abre `https://tu-web/traductor/` en el móvil: debe pedir el PIN.
 
+## Si ya lo tenías instalado (antes de diciembre de 2026)
+
+Vuelve a subir `api.php`, `index.html` y `.htaccess`. No cambies `config.php`. Actualiza a la vez el Mac.
+Los datos ahora se guardan en archivos `.php` que desde fuera se ven vacíos; los `.json` antiguos se borran solos.
+
 ## Usar en el culto
 
 ```bash
 npm start -- --puente https://tu-web/traductor/api.php
 ```
 
-La página `http://localhost:8765/sala` muestra el QR con la dirección del hosting y el PIN.
+La página `http://localhost:8765/sala` muestra el QR con la dirección del hosting y el PIN (6 cifras).
+Al acabar, pulsa allí **Terminar evento**: borra también lo que hay en el hosting.
 
 ## Qué guarda el hosting
 
 En `datos/`: las últimas 200 frases con sus traducciones, qué idioma lee cada móvil (sin
-nombres) y los intentos de PIN fallidos por dirección IP (se borran a los 5 minutos). El PIN
-se guarda cifrado con la clave. Si tu hosting usa Nginx (no lee `.htaccess`), pon la carpeta
-de datos fuera de la web con `define('PUENTE_DATOS', '/ruta/fuera/de/public_html/datos');`
+nombres) y los intentos de PIN fallidos por dirección IP (dejan de contar a los 5 minutos). El PIN
+se guarda cifrado con la clave. Las frases se borran con **Terminar evento** o, si nadie lo pulsa,
+cuando un móvil pregunta pasadas 6 horas. Aunque el hosting use Nginx (no lee `.htaccess`), los datos
+no se ven desde fuera; si aun así prefieres tener la carpeta fuera de la web: `define('PUENTE_DATOS', '/ruta/fuera/de/public_html/datos');`
 en `config.php`.
 
 ## Retraso
 
-Los móviles preguntan cada segundo: el texto llega de media medio segundo más tarde que
+Los móviles preguntan cada segundo: el texto llega, de media, medio segundo más tarde que
 por la Wi-Fi de la iglesia. Con 50 móviles son unas 50 peticiones por segundo, pequeñas;
 un hosting compartido normal lo aguanta, pero conviene probarlo antes de un culto.

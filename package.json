@@ -1,18 +1,20 @@
 {
   "name": "traductor-live",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "start": "cd apps/whisper-server && .venv/bin/python server.py",
     "start:sala": "cd apps/whisper-server && .venv/bin/python server.py --host 0.0.0.0",
     "start:mock": "cd apps/whisper-server && .venv/bin/python server.py --engine mock",
+    "setup": "bash tools/instalar.sh",
+    "check": "apps/whisper-server/.venv/bin/python tools/comprobar.py",
     "setup:mlx": "bash tools/convert_to_mlx.sh",
     "setup:nllb": "bash tools/setup_nllb.sh",
     "bench": "cd apps/whisper-server && .venv/bin/python bench_asr.py",
     "bench:mt": "cd apps/whisper-server && .venv/bin/python bench_mt.py",
     "bench:ollama": "cd apps/whisper-server && .venv/bin/python bench_mt.py --ollama",
     "evaluate": "cd apps/whisper-server && .venv/bin/python evaluate.py",
-    "test": "node tools/check_web.mjs && cd apps/whisper-server && .venv/bin/python run_tests.py",
+    "test": "node tools/check_web.mjs && node --test tools/*.test.mjs && cd apps/whisper-server && .venv/bin/python run_tests.py",
     "test:server": "cd apps/whisper-server && .venv/bin/python run_tests.py"
   },
   "engines": {

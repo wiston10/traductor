@@ -83,6 +83,49 @@ def test_no_provisional_si_la_frase_acaba():
     assert k is None, k
 
 
+def _feed(seg, audio):
+    seg.add((audio * 32767).astype(np.int16).tobytes())
+
+
+def test_atraso_se_corta_en_las_pausas():
+    """Whisper estuvo 35 s parado: antes salía un solo trozo de 36 s; ahora, frases de tamaño normal."""
+    seg = s.Segmenter(0, 0.5, 6.0)
+    _feed(seg, np.concatenate([x for _ in range(9) for x in (voice(3.2), sil(0.8))]))    # 36 s
+    parts = []
+    for _ in range(40):
+        kind, audio = seg.decide(0)
+        if kind == "final":
+            parts.append(len(audio) / SR)
+    assert sum(parts) > 35 and max(parts) <= 12.6 and len(parts) >= 3, parts
+    # Sin ninguna pausa también hay tope
+    seg = s.Segmenter(0, 0.5, 6.0)
+    _feed(seg, voice(36))
+    parts = [len(a) / SR for a in (seg.decide(0)[1] for _ in range(40)) if a is not None]
+    assert max(parts) <= 12.6 and sum(parts) > 30, parts
+
+
+def test_dos_frases_seguidas_no_se_pegan():
+    """Mientras Whisper trabajaba se dijeron dos frases: sale primero la primera."""
+    seg = s.Segmenter(0, 0.5, 6.0)
+    _feed(seg, np.concatenate([voice(2), sil(0.7), voice(2), sil(0.7)]))
+    first, second = seg.decide(0)[1], seg.decide(0)[1]
+    assert 2.3 < len(first) / SR < 2.8 and 2.3 < len(second) / SR < 3.2, (len(first), len(second))
+
+
+def test_parar_con_mucho_pendiente():
+    seg = s.Segmenter(0, 0.5, 6.0)
+    _feed(seg, voice(30))
+    parts = [len(a) / SR for a in seg.flush_parts()]
+    assert abs(sum(parts) - 30) < 0.1 and max(parts) <= 12.6 and seg.seconds == 0, parts
+
+
+def test_audio_en_espera_tiene_limite():
+    seg = s.Segmenter(0, 0.5, 6.0)
+    for _ in range(32):
+        _feed(seg, sil(10))
+    assert seg.seconds == segmenter.MAX_BUFFER_S and 19.9 < seg.lost_s < 20.1
+
+
 def test_flush():
     _, seg = run(np.concatenate([sil(0.5), voice(2.0)]))
     assert seg.flush() is not None and seg.seconds == 0
@@ -91,7 +134,9 @@ def test_flush():
 
 
 def test_origenes():
-    assert s.origin_allowed(None, []) and s.origin_allowed("null", [])
+    assert s.origin_allowed(None, [])
+    # «null» lo manda también cualquier web ajena desde un marco aislado: solo si se pide
+    assert not s.origin_allowed("null", []) and s.origin_allowed("null", ["null"])
     assert s.origin_allowed("http://localhost:8765", [])
     assert not s.origin_allowed("https://evil.example", [])
     assert not s.origin_allowed("http://localhost.evil.example", [])
@@ -173,6 +218,128 @@ def test_metricas_y_pausa():
     assert len(lines) == 12 and '"ev": "idea"' in lines[-1]
 
 
+def test_metricas_nunca_lanzan_errores():
+    import tempfile
+    from pathlib import Path
+    import metrics as M
+    m = M.Metrics(Path(tempfile.mkdtemp()) / "metrics")
+    m.path = Path("/no/existe/x.jsonl")                  # disco desmontado o lleno
+    m.whisper_step("final", 4, 0.8)
+    m.log("raro", valor={1, 2})                          # algo que no se puede escribir en JSON
+    assert m.failed and m.whisper_cost > 0
+    f = Path(tempfile.mkdtemp()) / "ocupado"
+    f.write_text("")
+    assert M.Metrics(f / "metrics").path is None         # ni al arrancar
+
+
+def test_borrar_y_caducar_sesiones():
+    import tempfile
+    from datetime import datetime
+    from pathlib import Path
+    import training_store as ts
+    root = Path(tempfile.mkdtemp())
+    rec = ts.Recorder(root)
+    rec.save(voice(1), "Eins")
+    sid = rec.dir.name
+    old = root / "2026-01-02_100000"
+    old.mkdir()
+    (root / "otra-cosa").mkdir()
+    now = datetime(2026, 3, 1)
+    assert ts.expired_sessions(root, 0, now) == []                        # por defecto no caduca nada
+    assert ts.expired_sessions(root, 30, now) == ["2026-01-02_100000"]
+    for bad in ("../x", "2026-13", "otra-cosa"):
+        try:
+            ts.delete_session(root, bad)
+            raise AssertionError("debía rechazarlo")
+        except ValueError:
+            pass
+    assert ts.delete_session(root, sid) == 1
+    assert sorted(p.name for p in root.iterdir()) == ["2026-01-02_100000", "otra-cosa"]
+
+
+def test_direccion_del_servidor():
+    ok = net.host_allowed
+    assert ok("localhost:8765") and ok("127.0.0.1:8765") and ok("[::1]:8765") and ok("192.168.1.5:8765")
+    assert not ok("evil.example:8765") and not ok("") and not ok("localhost.evil.example")
+    assert ok("sala.iglesia.ch", {"sala.iglesia.ch"})
+    # Detrás de un túnel, cada móvil cuenta por separado; en la red local no se cree lo que diga la cabecera
+    assert net.client_address("127.0.0.1", {"X-Forwarded-For": "1.1.1.1, 2.2.2.2"}) == "2.2.2.2"
+    assert net.client_address("192.168.1.9", {"X-Forwarded-For": "1.1.1.1"}) == "192.168.1.9"
+
+
+def test_semaforo():
+    import health as H
+    now = [1000.0]
+    h = H.Health(clock=lambda: now[0])
+    assert h.report()["text"] == "Todo bien" and h.report()["level"] == "ok"
+    for _ in range(10):
+        h.whisper_step(2.0)
+        h.delivered(13.0)
+    r = h.report()
+    assert r["level"] == "warn" and r["text"] == "Con retraso de 13 s", r
+    h.whisper_since = now[0] - 9
+    assert "no responde" in h.report()["text"] and h.report()["level"] == "alert"
+    h.whisper_since = None
+    now[0] += 200                                            # los tiempos viejos ya no dicen nada
+    assert h.report()["level"] == "ok"
+    h.voice(True)
+    now[0] += 13
+    assert h.report(active=True)["items"][0]["id"] == "silent" and h.report(active=False)["level"] == "ok"
+    h.phrase(dropped=False)
+    for _ in range(3):
+        h.error("Whisper")
+    assert h.report()["level"] == "alert"
+    now[0] += 301
+    assert h.report()["level"] == "ok"
+    h.memory_gb = 0.5
+    assert h.report()["items"][0] == {"id": "memory", "level": "alert",
+                                      "text": "Queda poca memoria (0.5 GB): cierra otros programas"}
+
+
+def test_memoria_y_temperatura_del_mac():
+    import health as H
+    txt = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:   100000.\n"
+           "Pages active: 5.\nPages inactive:  50000.\nPages speculative: 1000.\nPages purgeable: 0.\n")
+    assert H.parse_vm_stat(txt) == round(151000 * 16384 / 1e9, 2)
+    assert H.parse_vm_stat("") is None
+    assert "80 %" in H.parse_thermal("CPU_Speed_Limit \t= 80\n") and H.parse_thermal("CPU_Speed_Limit = 100") == ""
+
+
+def test_modelos_descargados():
+    import os
+    import tempfile
+    from pathlib import Path
+    import model_versions as V
+    before = {k: os.environ.get(k) for k in ("HF_HUB_CACHE", "HF_HUB_OFFLINE")}
+    try:
+        cache = Path(tempfile.mkdtemp())
+        os.environ["HF_HUB_CACHE"] = str(cache)
+        os.environ.pop("HF_HUB_OFFLINE", None)
+        name = "facebook/nllb-200-distilled-600M"
+        assert V.cached_revision(name) == (False, None) and V.revision_for(name) == V.REVISIONS[name]
+        snap = cache / "models--facebook--nllb-200-distilled-600M" / "snapshots" / "abc"
+        snap.mkdir(parents=True)
+        (snap / "config.json").write_text("{}")
+        (snap.parents[1] / "refs").mkdir()
+        (snap.parents[1] / "refs" / "main").write_text("abc")
+        assert V.cached_revision(name) == (False, None)              # faltan los pesos: descarga a medias
+        assert V.cached_revision(name, weights=False) == (True, None)
+        (snap / "model.safetensors").write_text("x")
+        assert V.revision_for(name) is None                          # se usa la que hay, sin bajar otra
+        seen = []
+
+        def load():
+            seen.append(os.environ.get("HF_HUB_OFFLINE"))
+            if len(seen) == 1:
+                raise OSError("falta un archivo")
+            return "cargado"
+        assert V.load_with_cache(name, load) == "cargado"
+        assert seen == ["1", None] and "HF_HUB_OFFLINE" not in os.environ      # si falta algo, con internet
+    finally:
+        for k, v in before.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
 def test_motor_mlx_eleccion_de_modelo():
     assert s.resolve_mlx_model("turbo") == "mlx-community/whisper-large-v3-turbo"
     assert s.resolve_mlx_model("mlx-community/otro") == "mlx-community/otro"
@@ -223,7 +390,11 @@ def test_lista_de_palabras_se_descarta():
     assert asr.looks_like_list("Matthäus, Markus, Lukas, Johannes, Apostelgeschichte.")
     assert not asr.looks_like_list("Matthäus, Markus und Lukas erzählen, was Jesus tat.")
     assert not asr.looks_like_list("Ja, ich bin sicher, Jesus ist dir begegnet.")
-    assert asr.should_drop("Matthäus, Markus, Lukas, Johannes, Römer.")
+    vocab = "Predigt im Gottesdienst, Barmherzigkeit, Heiliger Geist"
+    assert asr.should_drop("Matthäus, Markus, Lukas, Johannes, Römer.", vocab)
+    # Sin --vocab no hay lista que «leer»: es lo que se dijo (Gálatas 5:22)
+    fruto = "Liebe, Freude, Friede, Geduld, Freundlichkeit, Güte, Treue, Sanftmut."
+    assert not asr.should_drop(fruto) and asr.drop_reason("Danke fürs Zuschauen!") == "alucinación"
 
 
 def test_contexto_frase_anterior():

@@ -151,8 +151,221 @@ def test_sin_traductor_y_movil_roto():
         seq = await room.publish_final("Gott liebt uns.")
         return room, ok, seq
     room, ok, seq = run(go())
-    assert ok.lines() == [(seq, "", True)]                   # sin traducción: queda pendiente, no se rompe
+    # Sin traductor: el original, marcado como «sin traducir» (antes: «…» para siempre)
+    line = [m for m in ok.got if m["type"] == "line"][-1]
+    assert line["seq"] == seq and line["text"] == "Gott liebt uns." and line["failed"] and "pending" not in line
     assert room.pending == 0 and sorted(room.active_langs()) == ["en", "es"]
+
+
+class _Broken(T.FakeBackend):
+    """Falla las primeras `n` veces."""
+
+    def __init__(self, n):
+        super().__init__()
+        self.n = n
+
+    def translate_many(self, text, src, targets):
+        if self.n > 0:
+            self.n -= 1
+            raise RuntimeError("fallo pasajero")
+        return super().translate_many(text, src, targets)
+
+
+def _room_with(backend, **kw):
+    room = R.Room("de", pin="1234", translator=T.TranslationService(backend), **kw)
+    room.start()
+    return room
+
+
+def test_un_fallo_pasajero_se_repite():
+    async def go():
+        room, p = _room_with(_Broken(1)), Phone("movil-aaaa-1", "es")
+        await room.add_listener(p.listener)
+        await room.publish_final("Eins.")
+        await room.wait_translations()
+        await room.stop()
+        return p
+    p = run(go())
+    assert p.final_text(1) == "[es] Eins." and not any(m.get("failed") for m in p.got)
+
+
+def test_traductor_caido_muestra_el_original_y_se_recupera():
+    async def go():
+        room, p, op = _room_with(_Broken(6)), Phone("movil-aaaa-1", "es"), Phone("op", "es")
+        errors = []
+        room.on_error = errors.append
+        await room.set_operator(op.send, ["es"])
+        await room.add_listener(p.listener)
+        for i in range(4):
+            await room.publish_final(f"Satz {i}.")
+        await room.wait_translations()
+        assert room.translation_paused and len(errors) == 4
+        room._tr_paused_until = 0
+        await room.publish_final("Fünf.")
+        await room.wait_translations()
+        await room.stop()
+        return p, op
+    p, op = run(go())
+    failed = [m for m in p.got if m.get("failed")]
+    assert [m["text"] for m in failed] == [f"Satz {i}." for i in range(4)]
+    assert p.final_text(5) == "[es] Fünf."
+    assert len([m for m in op.got if m["type"] == "translation" and m.get("error")]) == 4
+
+
+def test_traduccion_tardia_sustituye_al_original():
+    async def go():
+        room, p = _room_with(T.FakeBackend(delay=0.3)), Phone("movil-aaaa-1", "es")
+        room.translate_timeout = 0.1
+        await room.add_listener(p.listener)
+        await room.publish_final("Eins.")
+        await room.wait_translations()
+        assert [m for m in p.got if m["type"] == "line"][-1].get("failed")
+        await asyncio.sleep(0.4)
+        await room.stop()
+        return p
+    last = [m for m in run(go()).got if m["type"] == "line"][-1]
+    assert last["text"] == "[es] Eins." and "failed" not in last
+
+
+def test_un_movil_lento_no_retrasa_a_los_demas():
+    async def go():
+        room, ok = R.Room("de", pin="1234"), Phone("movil-bueno-1", "de")
+        closed = []
+
+        async def never(_msg):
+            await asyncio.sleep(60)
+
+        async def close():
+            closed.append(1)
+        slow = R.Listener("movil-lento-1", "de", never, close)
+        await room.add_listener(slow)
+        await room.add_listener(ok.listener)
+        t0 = asyncio.get_running_loop().time()
+        for i in range(R.OUTBOX_MAX + 5):
+            await room.publish_final(f"Satz {i}.")
+        took = asyncio.get_running_loop().time() - t0
+        await asyncio.sleep(0)
+        return ok, slow, closed, took
+    ok, slow, closed, took = run(go())
+    assert len(ok.lines()) == R.OUTBOX_MAX + 5 and took < 2, took
+    assert slow.lost and closed and not slow.outbox           # se corta: volverá y pedirá lo que le falta
+
+
+def test_entrar_con_idioma_nuevo_traduce_lo_reciente():
+    async def go():
+        room = _room_with(T.FakeBackend())
+        await room.publish_final("Schon gesagt.")            # todavía no escuchaba nadie
+        p = Phone("movil-nuevo-1", "it")
+        await room.add_listener(p.listener)
+        await room.wait_translations()
+        await room.stop()
+        return p
+    assert run(go()).final_text(1) == "[it] Schon gesagt."
+
+
+def test_mas_de_15_idiomas_se_avisa():
+    async def go():
+        room = _room_with(T.FakeBackend())
+        langs = [c for c in T.ALL_LANGUAGES if c != "de"]
+        phones = [Phone(f"movil-{c}-00001", c) for c in langs]
+        for p in phones + [Phone(f"movil-{langs[-1]}-0000{i}", langs[-1]) for i in (2, 3)]:
+            await room.add_listener(p.listener)
+        await room.publish_final("Eins.")
+        await room.wait_translations()
+        await room.stop()
+        return room, phones, langs
+    room, phones, langs = run(go())
+    st = room.stats()
+    assert len(st["unserved"]) == len(langs) - T.MAX_TARGETS and langs[-1] not in st["unserved"]   # 3 oyentes
+    out = next(p for p in phones if p.listener.lang == st["unserved"][-1])
+    assert any(m["type"] == "notice" for m in out.got)
+    assert [m for m in out.got if m["type"] == "line"][-1]["failed"]
+
+
+def test_reinicio_conserva_pin_pases_y_frases():
+    import tempfile
+    from pathlib import Path
+
+    from room_state import RoomStateFile
+    path = Path(tempfile.mkdtemp()) / ".sala-actual.json"
+
+    async def before():
+        room = _room_with(T.FakeBackend(), secret=b"s" * 32, state=RoomStateFile(path))
+        room.fixed_pin = None
+        p = Phone("movil-aaaa-1", "es")
+        await room.add_listener(p.listener)
+        for i in range(3):
+            await room.publish_final(f"Satz {i}.")
+        await room.wait_translations()
+        await asyncio.sleep(0.7)                             # se guarda solo, sin esperar al cierre
+        return room, p.got[0]["token"]                       # corte de luz: no se llama a stop()
+
+    async def after():
+        room = R.Room("de", secret=b"s" * 32, translator=T.TranslationService(T.FakeBackend()),
+                      state=RoomStateFile(path))
+        p = Phone("movil-aaaa-1", "es")
+        await room.add_listener(p.listener, since=1, epoch=room.epoch)
+        seq = await room.publish_final("Weiter.")
+        return room, p, seq
+    old, token = run(before())
+    assert path.stat().st_mode & 0o077 == 0                  # solo lo lee su dueño
+    new, p, seq = run(after())
+    assert (new.pin, new.epoch) == (old.pin, old.epoch) and new.token_ok(token)
+    assert [s for s, _t, _p in p.lines()] == [2, 3, 4] and seq == 4
+    assert p.final_text(2) == "[es] Satz 1."
+
+    async def finish():
+        room = R.Room("de", secret=b"s" * 32, state=RoomStateFile(path))
+        phone = Phone("movil-aaaa-1", "es")
+        await room.add_listener(phone.listener)
+        await room.publish_final("Letzter.")
+        await room.end_event()
+        await asyncio.sleep(0.7)
+        return room, phone
+    ended, phone = run(finish())
+    assert "Satz" not in path.read_text() and RoomStateFile(path).load("de")["pin"] == ended.pin
+    assert not ended.lines and not ended.token_ok(token) and ended.epoch != old.epoch
+    assert phone.closed and phone.got[-1]["state"] == "ended"
+    # Un archivo caducado o estropeado no se usa, y se borra
+    state = RoomStateFile(path)
+    state.save({"src": "de", "pin": "1234", "epoch": "a" * 12, "seq": 1, "lines": []})
+    import time as _time
+    assert state.load("de", now=_time.time() + 7 * 3600) is None and not path.exists()
+    path.write_text("{a medias")
+    assert state.load("de") is None and not path.exists()
+
+
+def test_pin_raro_y_limite_global():
+    room = R.Room("de", pin="4821")
+    assert room.check_pin("４８２１ñ", "1.1.1.1", now=10) is False      # antes: error interno
+    for i in range(R.PIN_TRIES_TOTAL):
+        room.check_pin("0000", f"10.0.{i // 200}.{i % 200}", now=100)
+    assert room.check_pin("4821", "9.9.9.9", now=101) is None           # adivinando desde muchos sitios
+    assert room.check_pin("4821", "9.9.9.9", now=500) is True
+    assert len(R.Room("de", pin_digits=6).pin) == 6
+
+
+def test_con_mucha_cola_no_se_descarta_en_silencio():
+    async def go():
+        room = _room_with(T.FakeBackend(delay=0.01))
+        langs = ["es", "en", "fr", "it", "pt", "ru"]
+        phones = [Phone(f"movil-{c}-00001", c) for c in langs]
+        for p in phones + [Phone("movil-es-00002", "es")]:
+            await room.add_listener(p.listener)
+        for i in range(14):
+            await room.publish_final(f"Satz {i}.")
+        await room.wait_translations()
+        await room.stop()
+        return phones
+    phones = run(go())
+    assert all(not any(m.get("failed") for m in [x for x in p.got if x["type"] == "line"])
+               for p in phones[:1])                          # el idioma con más oyentes, siempre
+    for p in phones:                                         # y nadie se queda con «…»
+        last = {}
+        for m in p.got:
+            if m["type"] == "line":
+                last[m["seq"]] = m
+        assert len(last) == 14 and not any(m.get("pending") for m in last.values())
 
 
 def test_idioma_desconocido_y_estadisticas():

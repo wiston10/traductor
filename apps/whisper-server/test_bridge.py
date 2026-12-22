@@ -65,6 +65,26 @@ def test_frases_y_traducciones_llegan_al_hosting():
     asyncio.run(run())
 
 
+def test_sin_traducir_y_terminar_evento_llegan_al_hosting():
+    async def run():
+        room = R.Room("de", pin="4821")                       # sin traductor
+        host = _FakeHost(langs={"es": 1})
+        br = B.Bridge("https://web.ch/api.php", "k" * 24, room, post=host.post)
+        room.bridge = br
+        await room.publish_final("Erste.")
+        await br.send_once()
+        assert host.bodies[-1]["lines"][0]["fail"] == ["*"] and "end" not in host.bodies[-1]
+        old = room.epoch
+        host.fail = 1
+        await room.end_event()
+        assert await br.send_once() is False                  # sin internet: se vuelve a intentar
+        assert await br.send_once() is True
+        assert host.bodies[-1]["end"] is True and host.bodies[-1]["epoch"] != old and not host.bodies[-1]["lines"]
+        await br.send_once()
+        assert "end" not in host.bodies[-1]
+    asyncio.run(run())
+
+
 def test_sin_internet_no_se_pierde_nada():
     async def run():
         room = R.Room("de", pin="1")

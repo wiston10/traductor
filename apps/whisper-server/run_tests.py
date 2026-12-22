@@ -17,7 +17,7 @@ def main() -> int:
     passed = failed = skipped = 0
     for path in sorted(HERE.glob("test_*.py")):
         mod = importlib.import_module(path.stem)
-        for name, fn in vars(mod).items():
+        for name, fn in list(vars(mod).items()):
             if not name.startswith("test_") or not callable(fn):
                 continue
             try:

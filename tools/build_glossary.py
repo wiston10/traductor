@@ -130,8 +130,8 @@ CURATED: dict[str, dict[str, str]] = {
 
 # Errores detectados al revisar a mano (nombres que siempre aparecen juntos en listas)
 BLACKLIST = {
-    "de": {"Gideonis", "Kiljon"},
-    "fr": {"Ahicam", "Romélie", "Chypre"},
+    "de": {"Gideonis", "Kiljon", "Bus"},                  # Bus = autobús, no el Buz de Génesis 22:21
+    "fr": {"Ahicam", "Romélie", "Chypre", "Pont"},        # Pont = puente (y apellido), no el Ponto
     "en": {"Gideoni"},
 }
 # Formas modernas preferidas sobre la Reina-Valera 1909

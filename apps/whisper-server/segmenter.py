@@ -11,6 +11,7 @@ import numpy as np
 
 SAMPLE_RATE = 16000
 FRAME = 480  # 30 ms
+MAX_BUFFER_S = 300        # 5 minutos de audio en espera, como mucho
 
 
 def level_db(audio: np.ndarray) -> float:
@@ -31,6 +32,10 @@ class Segmenter:
       - tras `silence` s de pausa: cierra la frase (texto definitivo)
       - si nadie hace pausa (predicador rápido): corta como máximo a `max_seg` s,
         en el punto más silencioso de los últimos segundos, para no partir palabras.
+      - si hay audio atrasado (el modelo tardó o se atascó), corta en la pausa que hubo dentro,
+        nunca lo entrega todo junto: Whisper pierde texto con trozos largos. Mientras haya
+        mucho atraso, los trozos pueden ser algo mayores (`backlog_max`) para alcanzar el
+        directo: cada paso cuesta casi lo mismo dure 3 s o 12 s.
       - puerta de volumen (`gate_db`): una «frase» más floja que eso no se manda al modelo
         (ruido de la sala, música de fondo muy baja). Ahorra trabajo y evita textos inventados.
     """
@@ -40,6 +45,12 @@ class Segmenter:
         self.silence = silence
         self.max_seg = max_seg
         self.gate_db = gate_db
+        self.backlog_max = max(max_seg, min(12.0, 2 * max_seg))
+        self.last_reason = ""    # por qué se cortó la última frase: «pausa» o «tope»
+        self.last_first_word = 0.0    # hace cuántos segundos (de audio) empezó a hablarse
+        self.speaking = False    # ¿hay voz en el último medio segundo?
+        self.idle = True         # en el búfer no queda voz por transcribir
+        self.lost_s = 0.0        # audio tirado por no caber (Whisper parado mucho rato)
         self.gated = 0           # frases descartadas por la puerta de volumen
         self.buf = np.zeros(0, dtype=np.float32)
         self.noise = 0.004       # nivel de ruido de fondo (se adapta)
@@ -55,6 +66,10 @@ class Segmenter:
     def add(self, pcm: bytes) -> None:
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         self.buf = np.concatenate([self.buf, samples])
+        extra = len(self.buf) - MAX_BUFFER_S * SAMPLE_RATE
+        if extra > 0:                            # no llenar la memoria del Mac: se pierde lo más viejo
+            self.buf = self.buf[extra:]
+            self.lost_s += extra / SAMPLE_RATE
 
     @property
     def seconds(self) -> float:
@@ -84,33 +99,45 @@ class Segmenter:
         threshold = max(0.003, self.noise * 3.0)
         speech = rms > threshold
 
-        if not speech.any():
+        self.idle = not speech.any()
+        if self.idle:
+            self.speaking = False
             # Solo silencio: no acumular indefinidamente
             if self.seconds > 2.0:
                 self.buf = self.buf[-int(0.3 * SAMPLE_RATE):]
             return None, None
 
-        # Silencio al final
-        trailing = 0
-        for v in speech[::-1]:
-            if v:
-                break
-            trailing += 1
-        trailing_s = trailing * FRAME / SAMPLE_RATE
+        per_s = SAMPLE_RATE / FRAME
+        self.speaking = bool(speech[-int(0.5 * per_s):].any())
+        self.last_first_word = (len(rms) - int(np.argmax(speech))) / per_s
+        trailing_s = (int(np.argmax(speech[::-1]))) / per_s          # silencio al final
 
-        if trailing_s >= self.silence:
-            audio = self._cut(len(self.buf))
+        # Con atraso se admiten trozos algo mayores y se elige la ÚLTIMA pausa que quepa;
+        # al día, la primera (la frase sale en cuanto termina).
+        behind = self.seconds > 2 * self.max_seg
+        limit = self.backlog_max if behind else self.max_seg
+        cuts = self._pauses(speech, int(round(self.silence * per_s)))
+        fitting = [c for c in cuts if c / per_s <= limit + self.silence]
+        if fitting:
+            end = fitting[-1] if behind else fitting[0]
+            if end >= len(rms):
+                n = len(self.buf)                                    # la pausa es la del final
+            else:
+                n = end * FRAME
+            audio = self._cut(n)
+            self.last_reason = "pausa"
             # Menos de 0,25 s de voz (tos, golpe, ruido): Whisper solo "inventaría" texto
-            if speech.sum() * FRAME / SAMPLE_RATE < 0.25 or not self._passes_gate(audio):
+            if speech[:end].sum() / per_s < 0.25 or not self._passes_gate(audio):
                 return None, None
             return "final", audio
 
         if self.seconds >= self.max_seg:
-            # Cortar en el marco más silencioso de los últimos 2 s
-            window = int(2.0 * SAMPLE_RATE / FRAME)
-            start = max(0, len(rms) - window)
-            cut_frame = start + int(np.argmin(rms[start:]))
+            # Nadie hizo pausa: cortar en el marco más silencioso de los 2 s anteriores al límite
+            stop = min(len(rms), int(limit * per_s))
+            start = max(0, stop - int(2.0 * per_s))
+            cut_frame = start + int(np.argmin(rms[start:stop]))
             audio = self._cut(max(cut_frame, 1) * FRAME)
+            self.last_reason = "tope"
             return ("final", audio) if self._passes_gate(audio) else (None, None)
 
         # Intervalo adaptativo: nunca pedir parciales más rápido de lo que el Mac
@@ -129,6 +156,35 @@ class Segmenter:
             return "partial", self.buf.copy()
 
         return None, None
+
+    @staticmethod
+    def _pauses(speech: np.ndarray, need: int) -> list[int]:
+        """Marcos donde termina de cumplirse cada pausa de `need` marcos que venga DESPUÉS de voz."""
+        out: list[int] = []
+        run, heard = 0, False
+        for i, v in enumerate(speech):
+            if v:
+                run, heard = 0, True
+            elif heard:
+                run += 1
+                if run == need:
+                    out.append(i + 1)
+        if out and run >= need:                  # la última pausa llega hasta el final del audio
+            out[-1] = len(speech)
+        return out
+
+    def flush_parts(self) -> list[np.ndarray]:
+        """Lo pendiente al parar, en trozos que Whisper pueda procesar enteros."""
+        parts = []
+        while self.seconds > self.backlog_max:
+            before = len(self.buf)
+            _kind, audio = self.decide(0.0)
+            if audio is not None:
+                parts.append(audio)
+            if len(self.buf) == before:          # nada más que cortar
+                break
+        rest = self.flush()
+        return parts + ([rest] if rest is not None else [])
 
     def flush(self) -> np.ndarray | None:
         """Entrega todo lo pendiente (si tiene algo de voz) y vacía el búfer."""

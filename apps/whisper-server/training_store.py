@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import threading
 import wave
 from datetime import datetime, timedelta
@@ -136,6 +137,7 @@ def summarize(d: Path) -> dict:
         "done": len(done),
         "discarded": sum(s["status"] == "discarded" for s in segs),
         "minutes_total": round(sum(s["duration"] for s in segs) / 60, 1),
+        "age_days": (datetime.now() - datetime.strptime(d.name, "%Y-%m-%d_%H%M%S")).days,
         "minutes_done": round(sum(s["duration"] for s in done) / 60, 1),
     }
 
@@ -186,6 +188,26 @@ def set_session_meta(root: Path, sid: str, purpose: str | None = None, note: str
             meta["note"] = note.strip()[:200]
         _write_atomic(d / "session.json", json.dumps(meta, ensure_ascii=False))
     return meta
+
+
+def delete_session(root: Path, sid: str) -> int:
+    """Borra del disco una sesión entera (audio y texto). No se puede deshacer. Devuelve cuántas frases tenía."""
+    d = _session_dir(root, sid)
+    with _lock:
+        n = len(load_segments(d))
+        gone = d.with_name(f".borrando-{sid}")     # si algo falla a medias, no queda una sesión rota a la vista
+        os.replace(d, gone)
+        shutil.rmtree(gone)
+    return n
+
+
+def expired_sessions(root: Path, days: int, now: datetime | None = None) -> list[str]:
+    """Sesiones de hace más de `days` días (por la fecha de su nombre). 0 = nunca caducan."""
+    if days <= 0 or not root.is_dir():
+        return []
+    limit = (now or datetime.now()) - timedelta(days=days)
+    return sorted(p.name for p in root.iterdir() if p.is_dir() and SESSION_RE.match(p.name)
+                  and datetime.strptime(p.name, "%Y-%m-%d_%H%M%S") < limit)
 
 
 # ---------------------------------------------------------------------------

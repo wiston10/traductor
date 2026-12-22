@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Apuntador de interpretación</title>
+<link rel="icon" href="data:,">
+<!-- En la cabecera, para que la página no se dibuje antes de tenerlos (el texto daría un salto) -->
+<script src="js/glosario.js"></script>
+<script src="js/enlace.js"></script>
 <style>
   :root {
     --bg: #0f1115; --panel: #171a21; --line: #262a33; --text: #f2f2f2;
@@ -23,7 +27,7 @@
   button:disabled { opacity: .5; cursor: default; }
   #toggle { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 700; min-width: 120px; }
   #toggle.running { background: var(--err); border-color: var(--err); }
-  #status { margin-left: auto; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  #status { margin-left: auto; font-size: 15px; color: #c9ccd2; }
   #status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
     background: var(--muted); margin-right: 6px; vertical-align: middle; }
   #status.live .dot { background: var(--ok); }
@@ -32,10 +36,39 @@
   #banner { display: none; padding: 10px 16px; background: #3a2a00; color: #ffd27a; font-size: 14px; }
   #banner.show { display: block; }
   #settings { display: none; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
-  #settings.open { display: block; }
+  #settings.open { display: block; max-height: 60vh; overflow-y: auto; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+  /* Anchos fijos: los textos que pone el programa no mueven lo demás al cargar */
+  #srcLang, #tgtLang { width: 190px; }
+  #readWpmLabel { display: inline-block; min-width: 92px; }
+  #catchup { min-width: 92px; }
+  /* En directo solo queda lo que hace falta; «Ajustes» enseña el resto */
+  body.directo:not(.todo) .cfg { display: none; }
+  .chip { font-size: 14px; padding: 4px 10px; border-radius: 999px; background: #222632; white-space: nowrap; }
+  .chip[hidden] { display: none; }
+  #recChip { background: #5a1e1e; }
+  #banner.alert { background: #5a1e1e; color: #fff; font-size: 18px; font-weight: 600; }
+  #banner button { font: inherit; margin-left: 12px; background: #fff; color: #000; border: 0; border-radius: 8px; padding: 6px 12px; }
+  .seg.untranslated { color: #ffd27a; }
+  .seg .mark { font-size: .45em; vertical-align: middle; margin-right: .5em; padding: 2px 8px; border-radius: 6px;
+    background: #3a2a00; color: #ffd27a; white-space: nowrap; }
+  #terms { border-collapse: collapse; width: 100%; max-width: 760px; }
+  #terms th { text-align: left; font-weight: 600; padding: 4px 6px 4px 0; }
+  #terms td { padding: 3px 6px 3px 0; }
+  #settings input[type=text] { font: inherit; background: #11141a; color: var(--text); border: 1px solid #333847;
+    border-radius: 8px; padding: 6px 8px; }
+  #terms input { width: 100%; }
+  #settings button { font: inherit; background: #222632; color: var(--text); border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
+  #settings h2 { font-size: 16px; margin: 14px 0 6px; }
+  #settings details { margin: 10px 0; }
+  #settings summary { cursor: pointer; padding: 6px 0; }
+  #checks { list-style: none; padding: 0; margin: 8px 0; }
+  #checks li { padding: 3px 0; }
   #settings textarea { width: 100%; min-height: 160px; font: 14px ui-monospace, Menlo, monospace;
     background: #11141a; color: var(--text); border: 1px solid #333847; border-radius: 8px; padding: 8px; }
-  #settings label { display: inline-flex; gap: 6px; align-items: center; margin-right: 18px; }
+  #settings label { display: inline-flex; gap: 6px; align-items: center; margin-right: 18px; vertical-align: middle; }
   .hint { color: var(--muted); margin: 6px 0; }
   main { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   #source { flex: 0 0 auto; max-height: 24vh; overflow: hidden; padding: 10px 18px;
@@ -86,6 +119,7 @@
   #linkbar input[type=url] { flex: 1; min-width: 240px; font: inherit; background: #11141a; color: var(--text);
     border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
   #linkbar a { color: var(--accent); text-decoration: none; }
+  #linkbar label { display: inline-flex; gap: 6px; align-items: center; }
   #saveWrap.disabled { opacity: .45; }
   #linkbar select, #linkbar button { font: inherit; background: #222632; color: var(--text);
     border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
@@ -106,56 +140,76 @@
 </head>
 <body>
 <header>
-  <select id="srcLang" title="Idioma del predicador"></select>
-  <button id="swap" title="Invertir idiomas">⇄</button>
-  <select id="tgtLang" title="Idioma de la traducción"></select>
+  <h1 class="sr">Apuntador de interpretación</h1>
+  <select id="srcLang" class="cfg" title="Idioma del predicador" aria-label="Idioma del predicador"></select>
+  <button id="swap" class="cfg" title="Invertir idiomas" aria-label="Invertir idiomas">⇄</button>
+  <select id="tgtLang" class="cfg" title="Idioma de la traducción" aria-label="Idioma de la traducción"></select>
   <button id="toggle">▶ Empezar</button>
-  <button id="clear" title="Borrar pantalla">Borrar</button>
-  <button id="smaller" title="Letra más pequeña">A−</button>
-  <button id="bigger" title="Letra más grande">A+</button>
-  <button id="fullscreen" title="Pantalla completa">⛶</button>
-  <button id="export" title="Descargar transcripción">Descargar</button>
-  <button id="openSettings">Ajustes</button>
-  <span id="status"><span class="dot"></span><span id="statusText">Listo</span></span>
+  <button id="clear" class="cfg" title="Borrar pantalla">Borrar</button>
+  <button id="smaller" title="Letra más pequeña" aria-label="Letra más pequeña">A−</button>
+  <button id="bigger" title="Letra más grande" aria-label="Letra más grande">A+</button>
+  <button id="catchup" title="Mostrar de golpe todo lo pendiente (tecla Fin)">Al día</button>
+  <button id="fullscreen" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
+  <button id="export" class="cfg" title="Descargar transcripción">Descargar</button>
+  <button id="openSettings" aria-expanded="false" aria-controls="settings">Ajustes</button>
+  <span id="recChip" class="chip" hidden>● Guardando el audio</span>
+  <span id="roomChip" class="chip" hidden title="Móviles conectados"></span>
+  <span id="status" role="status"><span class="dot"></span><span id="statusText">Listo</span></span>
 </header>
-<div id="banner"></div>
-<section id="settings">
-  <div class="hint"><b>Glosario</b>: una sección por par de idiomas (<code>[de>es]</code>, <code>[fr>es]</code>…) y una línea por término, con el formato <code>original = traducción</code>.
-    Se aplica antes de traducir para que los términos clave siempre salgan igual. Las líneas que empiezan por # se ignoran.</div>
+<div id="banner" role="alert"></div>
+<section id="settings" aria-label="Ajustes">
+  <h2>Antes de empezar</h2>
+  <p><button id="runCheck">Comprobar que todo está listo</button>
+    <span class="hint">Micrófono, reconocimiento de voz, traducción, móviles, memoria y disco.</span></p>
+  <ul id="checks" aria-live="polite"></ul>
+  <h2>Tus términos <span class="hint" id="termsPair"></span></h2>
+  <p class="hint">Nombres de vuestra iglesia, predicadores, lugares… Siempre se traducirán así, también en los móviles.</p>
+  <table id="terms">
+    <thead><tr><th scope="col">Cuando se diga…</th><th scope="col">…escribir</th><th><span class="sr">Quitar</span></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p><button id="addTerm">+ Añadir término</button></p>
   <p>
     <label><input type="checkbox" id="useBuiltin" checked> Usar el glosario bíblico incorporado (libros, nombres y términos de iglesia)</label>
     <span class="hint" id="glossaryInfo"></span>
   </p>
-  <textarea id="glossary" spellcheck="false"></textarea>
+  <details>
+    <summary>Editar todos los idiomas como texto</summary>
+    <div class="hint">Una sección por par de idiomas (<code>[de>es]</code>, <code>[fr>es]</code>…) y una línea por término:
+      <code>original = traducción</code>. Las líneas que empiezan por # se ignoran.</div>
+    <label for="glossary" class="sr">Glosario como texto</label>
+    <textarea id="glossary" spellcheck="false"></textarea>
+  </details>
+  <h2>Avanzado</h2>
   <p>
     <label><input type="checkbox" id="liveInterim" checked> Traducir mientras habla (más rápido; el texto gris puede cambiar)</label>
     <label>Cada <input type="number" id="interimMs" min="150" max="3000" step="50" style="width:80px"> ms</label>
   </p>
   <p>
-    <label>Servidor Whisper: <input type="text" id="whisperUrl" style="width:280px;font:inherit;background:#11141a;color:var(--text);border:1px solid #333847;border-radius:8px;padding:4px 8px"></label>
-    <span class="hint">Arráncalo con <code>python3 apps/whisper-server/server.py</code> (ver README).</span>
+    <label>Dirección del servidor: <input type="text" id="whisperUrl" style="width:280px"></label>
+    <span class="hint">Normalmente no hay que tocarla. El servidor se arranca con <code>npm start</code>.</span>
   </p>
 </section>
-<div id="linkbar">
-  <input type="url" id="streamUrl" placeholder="Enlace de la transmisión en vivo (YouTube u otro) — opcional">
+<div id="linkbar" class="cfg">
+  <input type="url" id="streamUrl" aria-label="Enlace de la transmisión en vivo" placeholder="Enlace de la transmisión en vivo (YouTube u otro) — opcional">
   <button id="openStream">Mostrar al lado</button>
-  <button id="closeStream" title="Quitar el video">✕</button>
-  <label for="engine">Voz:</label>
+  <button id="closeStream" title="Quitar el video" aria-label="Quitar el video">✕</button>
+  <label>Voz:
   <select id="engine" title="Motor de reconocimiento de voz">
-    <option value="chrome">Chrome (alemán estándar, nube de Google)</option>
-    <option value="whisper">Whisper suizo-alemán (este ordenador)</option>
-  </select>
+    <option value="whisper">En este ordenador (Whisper, privado)</option>
+    <option value="chrome">Chrome (envía el audio a Google)</option>
+  </select></label>
   <label id="saveWrap" title="Guarda en este Mac el audio y el texto de cada frase para corregirlos y entrenar el modelo (solo motor Whisper)">
     <input type="checkbox" id="saveTraining"> 💾 Guardar para entrenamiento <b id="savedInfo"></b></label>
   <a href="/corregir" target="_blank" id="corregirLink" title="Abrir la herramienta para corregir transcripciones">Corregir ↗</a>
   <a href="/sala" target="_blank" id="salaLink" title="Código QR y PIN para que los oyentes sigan la prédica en su móvil">📱 Sala <b id="roomInfo"></b></a>
-  <label for="audioSource">Audio:</label>
+  <label>Audio:
   <select id="audioSource">
     <option value="tab">De la transmisión (esta pestaña)</option>
     <option value="mic">Micrófono</option>
-  </select>
+  </select></label>
 </div>
-<div id="readbar">
+<div id="readbar" class="cfg">
   <label title="A qué ritmo aparece el texto traducido">Lectura:
     <input type="range" id="readWpm" min="60" max="420" step="10">
     <b id="readWpmLabel"></b></label>
@@ -164,7 +218,6 @@
   <label><input type="checkbox" id="guideOn"> Línea guía</label>
   <label title="Altura de la línea guía">Altura:
     <input type="range" id="guidePos" min="15" max="85" step="1" style="width:110px"></label>
-  <button id="catchup" title="Mostrar de golpe todo lo pendiente">Al día</button>
   <label title="«Idea»: un modelo de lenguaje local resume en una frase lo que se está diciendo (necesita Ollama)">Ver:
     <select id="viewMode">
       <option value="literal">Traducción</option>
@@ -174,11 +227,12 @@
 </div>
 <div id="layout">
   <div id="videoPane">
-    <iframe id="videoFrame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <iframe id="videoFrame" title="Transmisión en vivo" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-forms" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
     <p class="hint">Si el video no carga, esa página no permite mostrarse dentro de otra: ábrela en otra pestaña y elige esa pestaña al compartir el audio.</p>
   </div>
   <div id="splitter" title="Arrastra para cambiar el tamaño"></div>
   <main>
+    <div id="spoken" class="sr" aria-live="polite" aria-label="Traducción"></div>
     <div id="source"></div>
     <div id="ideaPanel"></div>
     <div id="targetWrap">
@@ -191,6 +245,7 @@
 <script>
 (() => {
   "use strict";
+  const { glosario, ServerLink } = globalThis.Apuntador;
 
   // [código Translator API, nombre, código de reconocimiento de voz]
   const LANGS = [
@@ -235,12 +290,14 @@
     viewMode: $("viewMode"), ideaPanel: $("ideaPanel"),
     readWpm: $("readWpm"), readWpmLabel: $("readWpmLabel"), autoCatch: $("autoCatch"),
     guideOn: $("guideOn"), guidePos: $("guidePos"), guide: $("guide"), guideHandle: $("guideHandle"),
-    catchup: $("catchup"),
+    catchup: $("catchup"), recChip: $("recChip"), roomChip: $("roomChip"), spoken: $("spoken"),
+    terms: $("terms").tBodies[0], termsPair: $("termsPair"), addTerm: $("addTerm"),
+    runCheck: $("runCheck"), checks: $("checks"),
     audioSource: $("audioSource"), engine: $("engine"), whisperUrl: $("whisperUrl"), layout: $("layout"), videoFrame: $("videoFrame"), splitter: $("splitter")
   };
   el.audioSource.value = store.get("audioSource", "tab");
   el.streamUrl.value = store.get("streamUrl", "");
-  el.engine.value = store.get("engine", "chrome");
+  el.engine.value = store.get("engine", "whisper");
   el.readWpm.value = store.get("readWpm", "170");
   el.autoCatch.checked = store.get("autoCatch", "1") === "1";
   el.guideOn.checked = store.get("guideOn", "1") === "1";
@@ -285,7 +342,11 @@
     readBudget: 0,       // palabras "acumuladas" por el reloj de lectura
     readPauseUntil: 0,   // pausa breve al final de cada frase
     userScrollUntil: 0,  // el usuario movió el texto a mano: no forzar el desplazamiento
-    ws: null,            // conexión con el servidor Whisper
+    link: null,          // conexión con el servidor (js/enlace.js): se reconecta sola
+    server: null,        // lo que dice el servidor de sí mismo (/healthz), o null si no está
+    lastSeq: 0,          // última frase recibida del servidor (para pedir solo lo que falte)
+    epoch: "",           // evento al que pertenecen esos números
+    alerting: false,     // el aviso de arriba es del semáforo (se quita solo)
     audioCtx: null
   };
 
@@ -294,11 +355,27 @@
     el.status.className = kind;
     el.statusText.textContent = text;
   }
-  function showBanner(text) {
+  function showBanner(text, { alert = false, action = null, onAction = null } = {}) {
     el.banner.textContent = text;
     el.banner.classList.toggle("show", Boolean(text));
+    el.banner.classList.toggle("alert", alert);
+    state.alerting = alert;
+    if (text && action) {
+      const b = document.createElement("button");
+      b.textContent = action;
+      b.addEventListener("click", onAction);
+      el.banner.append(b);
+    }
+  }
+  // Semáforo del servidor (cada 5 s): «Todo bien», «Con retraso de 6 s», «Traducción interrumpida…»
+  function applyHealth(m) {
+    setStatus(m.level === "ok" ? "live" : m.level === "warn" ? "warn" : "err", m.text);
+    if (m.level === "alert") showBanner(m.text, { alert: true });
+    else if (state.alerting) showBanner("");
   }
   const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  // Cambia un elemento solo si hace falta: con 200 frases en pantalla, redibujarlas todas a cada palabra pesa
+  function setHtml(node, html) { if (node._html !== html) { node._html = html; node.innerHTML = html; } }
 
   let renderQueued = false;
   const UNLIMITED = 420;   // el tope del deslizador = sin límite
@@ -327,6 +404,10 @@
         if (state.readWord >= w.length) state.readPauseUntil = Math.max(state.readPauseUntil, now + 250);
         return true;
       }
+      if (el.spoken.childElementCount > 5) el.spoken.firstChild.remove();
+      const said = document.createElement("p");              // para lectores de pantalla: la frase entera, una vez
+      said.textContent = (state.segments[state.readSeg].failed ? "Sin traducir: " : "") + state.segments[state.readSeg].tgt;
+      el.spoken.append(said);
       state.readSeg++; state.readWord = 0;
     }
     return false;
@@ -367,6 +448,23 @@
   }
   requestAnimationFrame(readingTick);
 
+  const drawn = new Map();               // identificador de frase → su párrafo
+  function drawRows(rows) {
+    if (!drawn.size) el.target.textContent = "";            // el texto de bienvenida
+    const wanted = new Set(rows.map(([id]) => id));
+    for (const [id, p] of drawn) if (!wanted.has(id)) { p.remove(); drawn.delete(id); }
+    let previous = null;
+    for (const [id, cls, html] of rows) {
+      let p = drawn.get(id);
+      if (!p) { p = document.createElement("p"); drawn.set(id, p); }
+      if (p.className !== cls) p.className = cls;
+      setHtml(p, html);
+      const place = previous ? previous.nextSibling : el.target.firstChild;
+      if (place !== p) el.target.insertBefore(p, place);
+      previous = p;
+    }
+  }
+
   function render() {
     if (renderQueued) return;
     renderQueued = true;
@@ -376,29 +474,30 @@
       // Panel superior: lo que se está diciendo en el idioma original (sin retraso)
       const lastSrc = state.segments.slice(-2).map((s) => escapeHtml(s.src));
       const nowSrc = state.interimSrc ? `<span class="now">${escapeHtml(state.interimSrc)}</span>` : "";
-      el.source.innerHTML = [...lastSrc.map((t) => `<div>${t}</div>`), nowSrc ? `<div>${nowSrc}</div>` : ""].join("");
+      setHtml(el.source, [...lastSrc.map((t) => `<div>${t}</div>`), nowSrc ? `<div>${nowSrc}</div>` : ""].join(""));
 
       // Panel principal: traducción al ritmo de lectura
-      const html = [];
+      const rows = [];                                     // [identificador, clase, contenido]
       const first = Math.max(0, state.readSeg - 30);
       for (let i = first; i <= state.readSeg && i < state.segments.length; i++) {
         const seg = state.segments[i];
         const w = wordsOf(seg);
         const isCurrent = i === state.readSeg || (i === state.readSeg - 1 && state.readWord === 0);
-        const cls = "seg" + (isCurrent ? " now" : i < state.readSeg - 2 ? " old" : "");
+        const cls = "seg" + (isCurrent ? " now" : i < state.readSeg - 2 ? " old" : "") + (seg.failed ? " untranslated" : "");
+        const mark = seg.failed ? `<span class="mark">sin traducir</span>` : "";
         if (i < state.readSeg) {
-          html.push(`<p class="${cls}">${escapeHtml(seg.tgt)}</p>`);
+          rows.push([i, cls, mark + escapeHtml(seg.tgt)]);
         } else if (w && state.readWord > 0) {
           const shown = w.slice(0, state.readWord).map(escapeHtml);
           shown[shown.length - 1] = `<span class="w-cur">${shown[shown.length - 1]}</span>`;
-          html.push(`<p class="${cls}">${shown.join(" ")}</p>`);
+          rows.push([i, cls, mark + shown.join(" ")]);
         }
       }
       // Texto provisional (gris) solo cuando el lector va al día
       const sameLang = trCode(el.src.value) === trCode(el.tgt.value);
       const interimText = sameLang ? state.interimSrc : state.interimTgt;
-      if (interimText && caughtUp()) html.push(`<p class="seg interim">${escapeHtml(interimText)}</p>`);
-      if (html.length || state.segments.length) el.target.innerHTML = html.join("");
+      if (interimText && caughtUp()) rows.push(["interim", "seg interim", escapeHtml(interimText)]);
+      if (rows.length || state.segments.length) drawRows(rows);
       scrollSettled = false;
     });
   }
@@ -443,8 +542,9 @@
   // Glosario = glosario bíblico incorporado (archivo por par de idiomas) + el del usuario.
   // Si un término está en los dos, manda el del usuario.
   // Se aplica con UNA sola expresión regular (rápido aunque haya miles de términos).
-  let glossaryRe = null;
-  let glossaryMap = new Map();
+  // El servidor aplica la misma regla y también tus términos (se le mandan al empezar).
+  let applyGlossary = (text) => text;
+  let myTerms = {};                   // {"de>es": {término: traducción}}
   const builtinCache = new Map();     // "de>es" -> Map | null (no existe) | "loading"
 
   function loadBuiltinGlossary(pair) {
@@ -462,41 +562,58 @@
       .finally(parseGlossary);
   }
 
+  const currentPair = () => trCode(el.src.value) + ">" + trCode(el.tgt.value);
   function parseGlossary() {
-    const pair = trCode(el.src.value) + ">" + trCode(el.tgt.value);
-    const entries = new Map();
+    const pair = currentPair();
+    let builtin = {};
     if (el.useBuiltin.checked) {
-      const builtin = builtinCache.get(pair);
-      if (builtin === undefined) loadBuiltinGlossary(pair);
-      else if (builtin instanceof Map) for (const [k, v] of builtin) entries.set(k.toLowerCase().replace(/\s+/g, " "), [k, v]);
+      const loaded = builtinCache.get(pair);
+      if (loaded === undefined) loadBuiltinGlossary(pair);
+      else if (loaded instanceof Map) builtin = Object.fromEntries(loaded);
     }
-    const builtinCount = entries.size;
-    let section = "de>es";
-    let userCount = 0;
-    for (const raw of el.glossary.value.split("\n")) {
-      const line = raw.trim();
-      const head = line.match(/^\[\s*([a-z]{2})\s*>\s*([a-z]{2})\s*\]$/i);
-      if (head) { section = (head[1] + ">" + head[2]).toLowerCase(); continue; }
-      if (!line || line.startsWith("#") || !line.includes("=") || section !== pair) continue;
-      const idx = line.indexOf("=");
-      const k = line.slice(0, idx).trim(), v = line.slice(idx + 1).trim();
-      if (k && v) { entries.set(k.toLowerCase().replace(/\s+/g, " "), [k, v]); userCount++; }
-    }
-    glossaryMap = new Map([...entries].map(([lk, [, v]]) => [lk, v]));
-    const keys = [...entries.values()].map(([k]) => k).sort((x, y) => y.length - x.length)
-      .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
-    glossaryRe = keys.length
-      ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${keys.join("|")})(?![\\p{L}\\p{N}])`, "giu")
-      : null;
-    el.glossaryInfo.textContent = (builtinCount ? `Glosario bíblico: ${builtinCount} términos · ` : "") +
-      `tuyos: ${userCount} (${pair})`;
+    myTerms = glosario.parse(el.glossary.value);
+    const mine = myTerms[pair] || {};
+    applyGlossary = glosario.compile(builtin, mine);
+    const n = Object.keys(builtin).length;
+    el.glossaryInfo.textContent = (n ? `Glosario bíblico: ${n} términos · ` : "") +
+      `tuyos: ${Object.keys(mine).length} (${pair})`;
+    sendConfigSoon();
   }
-  const applyGlossary = (text) => (glossaryRe
-    ? text.replace(glossaryRe, (m) => glossaryMap.get(m.toLowerCase().replace(/\s+/g, " ")) ?? m)
-    : text);
+
+  // Tabla de dos columnas para los términos de la pareja de idiomas elegida
+  function termRow(k = "", v = "") {
+    const tr = document.createElement("tr");
+    for (const [value, label] of [[k, "Término original"], [v, "Traducción"]]) {
+      const input = document.createElement("input");
+      input.type = "text"; input.value = value; input.setAttribute("aria-label", label);
+      input.addEventListener("input", saveTerms);
+      const td = document.createElement("td"); td.append(input); tr.append(td);
+    }
+    const del = document.createElement("button");
+    del.textContent = "✕"; del.title = "Quitar este término"; del.setAttribute("aria-label", "Quitar este término");
+    del.addEventListener("click", () => { tr.remove(); saveTerms(); if (!el.terms.rows.length) termRow(); el.addTerm.focus(); });
+    const td = document.createElement("td"); td.append(del); tr.append(td);
+    el.terms.append(tr);
+    return tr;
+  }
+  function showTerms() {
+    const name = (s) => s.options[s.selectedIndex].text;
+    el.termsPair.textContent = `(${name(el.src)} → ${name(el.tgt)})`;
+    el.terms.textContent = "";
+    for (const [k, v] of Object.entries(myTerms[currentPair()] || {})) termRow(k, v);
+    if (!el.terms.rows.length) termRow();
+  }
+  function saveTerms() {
+    const rows = [...el.terms.rows].map((r) => [...r.querySelectorAll("input")].map((i) => i.value.replace(/[=\n]/g, " ").trim()));
+    el.glossary.value = glosario.replacePair(el.glossary.value, currentPair(), rows.filter(([k, v]) => k && v));
+    store.set("glossary", el.glossary.value);
+    parseGlossary();
+  }
 
   // ---------- traductor en el dispositivo (Chrome Translator API) ----------
-  async function ensureTranslator() {
+  // `quiet`: con Whisper traduce el servidor. El de Chrome queda solo de reserva: se usa si ya
+  // está descargado, pero nunca se espera por él ni se descarga nada.
+  async function ensureTranslator({ quiet = false } = {}) {
     const sourceLanguage = trCode(el.src.value), targetLanguage = trCode(el.tgt.value);
     if (sourceLanguage === targetLanguage) { state.translator = null; return; }
     const key = sourceLanguage + ">" + targetLanguage;
@@ -504,21 +621,22 @@
     state.translator = null;
 
     if (!("Translator" in self)) {
-      if (el.engine.value === "whisper") return;   // puede traducir el servidor (se avisa al conectar)
+      if (quiet || el.engine.value === "whisper") return;   // puede traducir el servidor (se avisa al conectar)
       showBanner("Este navegador no tiene el traductor integrado. Usa Google Chrome 138 o posterior (o Edge 148+) en un ordenador. Mientras tanto se mostrará solo la transcripción.");
       return;
     }
     const opts = { sourceLanguage, targetLanguage };
     const availability = await Translator.availability(opts);
+    if (quiet && availability !== "available") return;
     if (availability === "unavailable") {
       showBanner(`El traductor integrado no admite ${sourceLanguage} → ${targetLanguage} en este equipo. Se mostrará solo la transcripción.`);
       return;
     }
-    setStatus("warn", availability === "available" ? "Preparando traductor…" : "Descargando modelo de traducción…");
+    if (!quiet) setStatus("warn", availability === "available" ? "Preparando traductor…" : "Descargando modelo de traducción…");
     state.translator = await Translator.create({
       ...opts,
       monitor(m) {
-        m.addEventListener("downloadprogress", (e) => setStatus("warn", `Descargando modelo: ${Math.round(e.loaded * 100)}%`));
+        if (!quiet) m.addEventListener("downloadprogress", (e) => setStatus("warn", `Descargando modelo: ${Math.round(e.loaded * 100)}%`));
       }
     });
     state.translatorKey = key;
@@ -549,51 +667,56 @@
     if (state.interimAgain) { state.interimAgain = false; scheduleInterim(); }
   }
 
+  const LATE_MS = 8000;                  // sin traducción del servidor en este tiempo: plan B
   function commitFinal(text, seq) {
     const src = text.trim();
     if (!src) return;
     state.generation++;
+    const sameLang = trCode(el.src.value) === trCode(el.tgt.value);
     const viaServer = state.serverTr && seq != null;
-    const seg = { src, tgt: (state.translator || viaServer) ? null : src, time: new Date() };
+    const seg = { src, tgt: sameLang ? src : null, time: new Date() };
     state.segments.push(seg);
     state.interimSrc = "";
     state.interimTgt = "";
     render();
-    if (viaServer) {
-      // La traducción llega aparte con el mismo número. Si tarda demasiado, plan B.
-      seg.trTimer = setTimeout(() => {
-        if (!state.trWait.has(seq)) return;
-        state.trWait.delete(seq);
-        fallbackTranslate(seg);
-      }, 8000);
+    if (sameLang) queueIdea(src, "");
+    else if (viaServer) {
+      // La traducción llega aparte con el mismo número. Si tarda demasiado, plan B; pero se sigue
+      // esperando: si llega tarde, sustituye al texto sin traducir.
+      seg.trTimer = setTimeout(() => fallbackTranslate(seg), LATE_MS);
       state.trWait.set(seq, seg);
-    } else if (state.translator) {
-      translate(src)
-        .then((out) => { seg.tgt = out ?? src; seg.words = null; })
-        .catch(() => { seg.tgt = "⚠ " + src; })
-        .finally(() => { render(); queueIdea(src, seg.tgt && !seg.tgt.startsWith("⚠") ? seg.tgt : ""); });
-    } else {
-      queueIdea(src, "");
-    }
+      if (state.trWait.size > 100) state.trWait.delete(state.trWait.keys().next().value);
+    } else fallbackTranslate(seg);
   }
 
-  // Traducción que manda el servidor (NLLB): {seq, tr:{es:…}}
+  // Pone la traducción de una frase (o el original, marcado, si no la hay)
+  function setTranslation(seg, text, failed = false) {
+    const first = seg.tgt === null;
+    seg.tgt = text; seg.words = null; seg.failed = failed;
+    const reading = state.segments[state.readSeg] === seg;
+    if (reading) state.readWord = Math.min(state.readWord, wordsOf(seg).length);
+    render();
+    if (first) queueIdea(seg.src, failed ? "" : text);
+  }
+
+  // Traducción que manda el servidor (NLLB): {seq, tr:{es:…}} o {seq, tr:{}, error}
   function applyServerTranslation(m) {
     const seg = state.trWait.get(m.seq);
     if (!seg) return;
-    state.trWait.delete(m.seq);
     clearTimeout(seg.trTimer);
     const out = m.tr && m.tr[trCode(el.tgt.value)];
-    if (!out) { fallbackTranslate(seg); return; }
-    seg.tgt = out; seg.words = null;
-    render(); queueIdea(seg.src, out);
+    if (!out) { if (seg.tgt === null) fallbackTranslate(seg); return; }
+    state.trWait.delete(m.seq);
+    setTranslation(seg, out);
   }
+  // Plan B: el traductor de Chrome si está; si no, el original marcado como «sin traducir».
+  // Nunca se enseña el texto original como si fuera la traducción.
   function fallbackTranslate(seg) {
-    if (!state.translator) { seg.tgt = seg.src; seg.words = null; render(); queueIdea(seg.src, ""); return; }
+    if (seg.tgt !== null && !seg.failed) return;
+    if (!state.translator) { setTranslation(seg, seg.src, true); return; }
     translate(seg.src)
-      .then((out) => { seg.tgt = out ?? seg.src; seg.words = null; })
-      .catch(() => { seg.tgt = "⚠ " + seg.src; })
-      .finally(() => { render(); queueIdea(seg.src, seg.tgt && !seg.tgt.startsWith("⚠") ? seg.tgt : ""); });
+      .then((out) => { if (seg.tgt === null || seg.failed) setTranslation(seg, out || seg.src, !out); })
+      .catch(() => { if (seg.tgt === null) setTranslation(seg, seg.src, true); });
   }
 
   // ---------- modo idea (LLM local vía el servidor) ----------
@@ -721,55 +844,99 @@
   }
   registerProcessor("pcm16", Pcm16);`;
 
+  // Quién es esta página: así el servidor la reconoce si la conexión se corta y vuelve
+  const CLIENT_ID = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  let takeover = false;
+  function configMessage() {
+    const tgt = trCode(el.tgt.value);
+    return { type: "config", client: CLIENT_ID, takeover, save: el.saveTraining.checked && el.engine.value === "whisper",
+      src: el.src.value, targets: trCode(el.src.value) !== tgt ? [tgt] : [],
+      glossary: myTerms, builtin: el.useBuiltin.checked,
+      ...(state.epoch ? { epoch: state.epoch, since: state.lastSeq } : {}) };
+  }
+
+  function onServerMessage(m) {
+    if (m.type === "saved") {
+      el.savedInfo.textContent = `(${m.count} frases · ${m.minutes} min)`;
+    } else if (m.type === "partial") {
+      state.interimSrc = (m.text || "").trim();
+      if (!state.interimSrc) state.interimTgt = "";
+      render(); scheduleInterim();
+    } else if (m.type === "final") {
+      if (m.seq <= state.lastSeq) return;            // ya la teníamos (llegó repetida al reconectar)
+      state.lastSeq = m.seq;
+      commitFinal(m.text || "", m.seq);
+    } else if (m.type === "translation") {
+      applyServerTranslation(m);
+    } else if (m.type === "room") {
+      $("roomInfo").textContent = m.listeners ? `(${m.listeners})` : "";
+      el.roomChip.textContent = `📱 ${m.listeners}`;
+      el.roomChip.hidden = !m.listeners;
+    } else if (m.type === "config_ok") {
+      onConfigOk(m);
+    } else if (m.type === "health") {
+      if (state.running) applyHealth(m);
+    } else if (m.type === "status") {
+      setStatus(m.level || "live", m.text);
+    } else if (m.type === "operator_busy") {
+      if (state.link) state.link.paused = true;
+      setStatus("warn", "Otra ventana está transmitiendo");
+      showBanner("Ya hay otra ventana transmitiendo en este ordenador. Aquí no se escucha nada hasta que tomes el control.",
+        { action: "Transmitir desde aquí", onAction: () => {
+          if (!state.link) return;
+          takeover = true; state.link.paused = false; state.link.send(configMessage()); takeover = false;
+          showBanner("");
+        } });
+    } else if (m.type === "operator_taken") {
+      stop({ flush: false });
+      showBanner("Otra ventana ha tomado el control de la transmisión. Esta se ha detenido.");
+    }
+  }
+
+  function onConfigOk(m) {
+    if (m.epoch && m.epoch !== state.epoch) {        // evento nuevo: los números empiezan otra vez
+      if (state.epoch) state.trWait.clear();
+      state.epoch = m.epoch; state.lastSeq = 0;
+    }
+    if (m.src && m.src !== trCode(el.src.value)) {   // manda el idioma que de verdad transcribe el servidor
+      el.src.value = m.src;
+      store.set("srcLang", el.src.value);
+      showBanner(`El servidor está transcribiendo en ${el.src.options[el.src.selectedIndex].text}: la página se ha ajustado.`);
+      parseGlossary(); showTerms();
+    }
+    const tgt = trCode(el.tgt.value);
+    state.serverTr = (m.translate || []).includes(tgt);
+    if (state.running) setStatus("live", "Escuchando");
+    if (!state.serverTr && !state.translator && trCode(el.src.value) !== tgt)
+      showBanner("Sin traducción: el servidor no puede traducir a ese idioma y este navegador tampoco. Se muestra el original, marcado como «sin traducir». (Para instalarla: npm run setup:nllb)");
+  }
+
   async function startWhisper() {
     const url = el.whisperUrl.value.trim() || DEFAULT_WS;
-    const ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-    await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("tiempo de espera agotado")), 4000);
-      ws.onopen = () => { clearTimeout(t); resolve(); };
-      ws.onerror = () => { clearTimeout(t); reject(new Error("no responde")); };
-    }).catch((err) => {
-      throw new Error(`No se puede conectar con el servidor Whisper (${url}): ${err.message}. ¿Está arrancado?`);
+    state.serverTr = false;                          // se confirma con «config_ok»
+    const link = new ServerLink({
+      url, hello: configMessage, onMessage: onServerMessage,
+      onDown: () => setStatus("err", "Sin conexión, reintentando"),
+      onUp: (lost) => {
+        setStatus("live", "Conexión recuperada");
+        if (lost >= 1) showBanner(`La conexión tardó en volver: se perdieron unos ${Math.round(lost)} segundos de audio.`);
+      }
     });
-    state.ws = ws;
-    state.serverTr = false;       // se confirma con «config_ok»
-    sendTrainingConfig();
-    ws.onmessage = (e) => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.type === "saved") {
-        el.savedInfo.textContent = `(${m.count} frases · ${m.minutes} min)`;
-        return;
-      }
-      if (m.type === "partial") {
-        state.interimSrc = (m.text || "").trim();
-        if (!state.interimSrc) state.interimTgt = "";
-        render(); scheduleInterim();
-      } else if (m.type === "final") {
-        commitFinal(m.text || "", m.seq);
-      } else if (m.type === "translation") {
-        applyServerTranslation(m);
-      } else if (m.type === "room") {
-        $("roomInfo").textContent = m.listeners ? `(${m.listeners})` : "";
-      } else if (m.type === "config_ok") {
-        const tgt = trCode(el.tgt.value);
-        state.serverTr = (m.translate || []).includes(tgt);
-        if (state.serverTr) setStatus("live", `Escuchando · traduce el servidor (${m.engine})`);
-        else if (!state.translator && trCode(el.src.value) !== tgt)
-          showBanner("Sin traducción: el servidor no tiene NLLB instalado (bash tools/setup_nllb.sh) y este navegador no tiene traductor integrado. Se muestra solo la transcripción.");
-      } else if (m.type === "status") {
-        setStatus(m.level || "live", m.text);
-      }
-    };
-    ws.onclose = () => {
-      if (state.running && state.ws === ws) { showBanner("Se perdió la conexión con el servidor Whisper."); stop(); }
-    };
+    state.link = link;
+    try {
+      await link.open();
+    } catch (err) {
+      state.link = null;
+      throw new Error(location.protocol === "file:"
+        ? "Con la página abierta con doble clic no se puede usar Whisper. Arranca el servidor (npm start) y abre http://localhost:8765"
+        : `El reconocimiento de voz de este ordenador no responde (${err.message}). Arráncalo con «npm start» y vuelve a pulsar «Empezar».`);
+    }
 
     const ctx = new AudioContext({ sampleRate: 16000 });
     const src = ctx.createMediaStreamSource(new MediaStream([state.audioTrack]));
     const mute = ctx.createGain();
     mute.gain.value = 0;               // no se reproduce nada por los altavoces
-    const sendPcm = (buf) => { if (ws.readyState === WebSocket.OPEN) ws.send(buf); };
+    const sendPcm = (buf) => link.sendAudio(buf);
     let node;
     try {
       await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
@@ -791,15 +958,14 @@
     }
     src.connect(node); node.connect(mute); mute.connect(ctx.destination);
     state.audioCtx = ctx;
-    setStatus("live", "Escuchando (Whisper local)");
   }
-  function sendTrainingConfig() {
-    const ws = state.ws;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      const tgt = trCode(el.tgt.value);
-      ws.send(JSON.stringify({ type: "config", save: el.saveTraining.checked && el.engine.value === "whisper",
-        src: el.src.value, targets: trCode(el.src.value) !== tgt ? [tgt] : [] }));
-    }
+  function sendConfig() {
+    if (state.link && !state.link.paused) state.link.send(configMessage());
+  }
+  let configTimer = null;
+  function sendConfigSoon() {                         // al escribir en el glosario, una vez al terminar
+    clearTimeout(configTimer);
+    if (state.link) configTimer = setTimeout(sendConfig, 600);
   }
   function updateSaveAvailability() {
     const whisper = el.engine.value === "whisper";
@@ -810,29 +976,19 @@
     $("salaLink").style.display = location.protocol.startsWith("http") ? "" : "none";
   }
 
-  function stopWhisper() {
-    const ws = state.ws; state.ws = null;
-    if (ws) {
-      // La última frase la entrega el servidor (mejor calidad); si no responde en 4 s,
-      // se usa el texto provisional que ya tenía la página. Así no sale repetida.
+  function stopWhisper(flush) {
+    const link = state.link; state.link = null;
+    if (link) {
+      // La última frase la entrega el servidor (mejor calidad). Si no responde, se usa el texto
+      // provisional que ya tenía la página: así no sale repetida.
       let pending = state.interimSrc;
       state.interimSrc = ""; state.interimTgt = "";
-      const finish = () => {
-        if (pending) { commitFinal(pending); pending = ""; }
-        try { ws.close(); } catch { /* ignorar */ }
+      const receive = link.onMessage;
+      link.onMessage = (m) => {
+        if (m.type === "final") pending = "";
+        if (m.type === "final" || m.type === "translation") receive(m);
       };
-      ws.onclose = null;
-      ws.onmessage = (e) => {
-        let m; try { m = JSON.parse(e.data); } catch { return; }
-        if (m.type === "final") { pending = ""; commitFinal(m.text || "", m.seq); }
-        if (m.type === "translation") applyServerTranslation(m);
-        if (m.type === "flushed") finish();
-      };
-      try {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "flush" }));
-        else finish();
-      } catch { finish(); }
-      setTimeout(finish, 4000);
+      link.close({ flush }).then(() => { if (pending && flush) commitFinal(pending); });
     }
     if (state.audioCtx) { state.audioCtx.close().catch(() => {}); state.audioCtx = null; }
   }
@@ -915,10 +1071,11 @@
     const useWhisper = el.engine.value === "whisper";
     const needTab = el.audioSource.value === "tab" && !state.audioTrack;
     const needMic = useWhisper && el.audioSource.value === "mic" && !state.audioTrack;
-    const translatorReady = ensureTranslator();
+    const translatorReady = ensureTranslator({ quiet: useWhisper });
     if (needTab) setStatus("warn", "Elige la pestaña y activa «Compartir audio»…");
     const audioReady = needTab ? captureTabAudio() : needMic ? captureMicAudio() : Promise.resolve();
-    const [tr, au] = await Promise.allSettled([translatorReady, audioReady]);
+    if (useWhisper) translatorReady.catch(() => { state.translator = null; });
+    const [tr, au] = await Promise.allSettled([useWhisper ? null : translatorReady, audioReady]);
 
     if (au.status === "rejected") {
       const err = au.reason;
@@ -941,6 +1098,8 @@
     el.toggle.disabled = false;
     el.toggle.textContent = "■ Parar";
     el.toggle.classList.add("running");
+    document.body.classList.add("directo");
+    padToGuide();
     if (el.target.querySelector(".empty")) el.target.innerHTML = "";
     requestWakeLock();
     if (useWhisper) {
@@ -961,12 +1120,15 @@
     }
   }
 
-  function stop({ keepAudio = false } = {}) {
+  function stop({ keepAudio = false, flush = true } = {}) {
     state.running = false;
+    document.body.classList.remove("directo");
+    if (state.alerting) showBanner("");
+    padToGuide();
     const r = state.recog;
     state.recog = null;
     if (r) { try { r.stop(); } catch { /* ignorar */ } }
-    stopWhisper();
+    stopWhisper(flush);
     if (!keepAudio) releaseTabAudio();
     if (state.interimSrc) commitFinal(state.interimSrc);
     if (state.wakeLock) { state.wakeLock.release().catch(() => {}); state.wakeLock = null; }
@@ -979,16 +1141,17 @@
   async function restartIfRunning() {
     store.set("srcLang", el.src.value);
     store.set("tgtLang", el.tgt.value);
-    parseGlossary();
+    parseGlossary(); showTerms();
     if (state.running) { stop({ keepAudio: true }); await start(); }
   }
 
   // ---------- controles ----------
   el.toggle.addEventListener("click", () => (state.running ? stop() : start()));
   el.src.addEventListener("change", () => {
-    if (el.engine.value === "whisper" && !el.src.value.startsWith("de")) {
-      el.engine.value = "chrome"; store.set("engine", "chrome");
-      showBanner("Cambiado al motor Chrome: el motor Whisper suizo es solo para alemán.");
+    if (el.engine.value === "whisper" && trCode(el.src.value) !== serverSrc()) {
+      el.engine.value = "chrome"; store.set("engine", "chrome"); updateSaveAvailability();
+      showBanner(`Cambiado a Chrome, que ENVÍA EL AUDIO A GOOGLE: el servidor está arrancado para otro idioma. ` +
+        `Para seguir en privado, arráncalo con:  npm start -- --model turbo --language ${trCode(el.src.value)}`);
     }
     restartIfRunning();
   });
@@ -1001,7 +1164,8 @@
     state.segments = []; state.interimSrc = ""; state.interimTgt = "";
     state.readSeg = 0; state.readWord = 0; state.readBudget = 0;
     idea.items = []; idea.context = []; idea.pending = []; renderIdeas();
-    el.target.innerHTML = ""; el.source.innerHTML = "";
+    drawn.clear(); state.trWait.clear();
+    el.target.innerHTML = ""; setHtml(el.source, ""); el.spoken.textContent = "";
   });
   function setFont(px) {
     fontSize = Math.min(120, Math.max(18, px));
@@ -1015,8 +1179,15 @@
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
   });
-  el.openSettings.addEventListener("click", () => el.settings.classList.toggle("open"));
-  el.glossary.addEventListener("input", () => { store.set("glossary", el.glossary.value); parseGlossary(); });
+  el.openSettings.addEventListener("click", () => {
+    const open = el.settings.classList.toggle("open");
+    document.body.classList.toggle("todo", open);     // en directo, «Ajustes» enseña también las barras
+    el.openSettings.setAttribute("aria-expanded", String(open));
+    padToGuide();
+  });
+  el.glossary.addEventListener("input", () => { store.set("glossary", el.glossary.value); parseGlossary(); showTerms(); });
+  el.addTerm.addEventListener("click", () => termRow().querySelector("input").focus());
+  el.runCheck.addEventListener("click", runCheck);
   el.useBuiltin.checked = store.get("useBuiltin", "1") === "1";
   el.useBuiltin.addEventListener("change", () => { store.set("useBuiltin", el.useBuiltin.checked ? "1" : "0"); parseGlossary(); });
   el.liveInterim.addEventListener("change", () => store.set("liveInterim", el.liveInterim.checked ? "1" : "0"));
@@ -1025,7 +1196,7 @@
     const pad = (n) => String(n).padStart(2, "0");
     const lines = state.segments.map((s) => {
       const t = `${pad(s.time.getHours())}:${pad(s.time.getMinutes())}:${pad(s.time.getSeconds())}`;
-      return `[${t}] ${s.src}\n         ${s.tgt ?? ""}`;
+      return `[${t}] ${s.src}\n         ${s.failed ? "(sin traducir)" : s.tgt ?? ""}`;
     });
     const blob = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
     const a = document.createElement("a");
@@ -1143,7 +1314,8 @@
     } else {
       showBanner("");
     }
-    sendTrainingConfig();
+    el.recChip.hidden = !el.saveTraining.checked;
+    sendConfig();
   });
 
   el.viewMode.value = store.get("viewMode", "literal");
@@ -1156,11 +1328,14 @@
   el.engine.addEventListener("change", () => {
     updateSaveAvailability();
     store.set("engine", el.engine.value);
-    if (el.engine.value === "whisper" && !el.src.value.startsWith("de")) {
-      el.src.value = "de-CH";
-      showBanner("El motor Whisper es solo para alemán y suizo alemán. Para francés o inglés usa el motor Chrome.");
+    if (el.engine.value === "whisper" && trCode(el.src.value) !== serverSrc()) {
+      el.src.value = serverSrc() === "de" ? "de-CH" : serverSrc();
+      store.set("srcLang", el.src.value);
+      showBanner(`El servidor está arrancado para ${el.src.options[el.src.selectedIndex].text}: la página se ha ajustado a ese idioma.`);
+    } else if (el.engine.value === "chrome") {
+      showBanner("Con Chrome, el audio de la prédica SE ENVÍA A GOOGLE para reconocer la voz. Para que no salga de este ordenador, elige «En este ordenador».");
     }
-    parseGlossary();
+    parseGlossary(); showTerms();
     if (state.running) { stop({ keepAudio: true }); start(); }
   });
   el.whisperUrl.addEventListener("change", () => store.set("whisperUrl", el.whisperUrl.value.trim()));
@@ -1189,15 +1364,81 @@
   const savedW = store.get("videoW", "");
   if (savedW) document.documentElement.style.setProperty("--video-w", savedW);
 
-  parseGlossary();
-  if ("Translator" in self && trCode(el.src.value) !== trCode(el.tgt.value)) {
+  // ---------- el servidor de este ordenador ----------
+  // Idioma que transcribe el servidor: lo dice él; si no se sabe, el modelo de siempre es de alemán
+  function serverSrc() { return (state.server && state.server.src) || "de"; }
+  async function askServer() {
+    try {
+      const r = await fetch(serverBase() + "/healthz", { cache: "no-store" });
+      state.server = r.ok ? await r.json() : null;
+    } catch { state.server = null; }
+    if (state.running) return;
+    if (el.engine.value === "whisper") {
+      if (state.server && trCode(el.src.value) !== state.server.src && [...el.src.options].some((o) => o.value === state.server.src)) {
+        el.src.value = state.server.src;
+        parseGlossary(); showTerms();
+      }
+      if (!state.server) setStatus("warn", "El servidor no está arrancado");
+      else if (/^(Listo|Cargando|El servidor)/.test(el.statusText.textContent)) {
+        const waiting = state.server.whisper.state === "loading";
+        setStatus(state.server.level === "alert" ? "err" : waiting ? "warn" : "",
+          waiting ? "Cargando el reconocimiento de voz…" : state.server.level === "alert" ? state.server.text : "Listo");
+      }
+    }
+  }
+  // Con doble clic o desde otra web no hay servidor propio al que preguntar
+  if (location.protocol.startsWith("http") && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+    askServer();
+    setInterval(() => { if (!state.running && document.visibilityState === "visible") askServer(); }, 5000);
+  }
+
+  // Comprobación previa: el micrófono lo mira la página; lo demás, el servidor
+  async function micCheck() {
+    if (el.audioSource.value !== "mic") return { level: "ok", text: "Audio: se elegirá la pestaña al pulsar «Empezar»" };
+    let stream = null, ctx = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      ctx = new AudioContext();
+      const an = ctx.createAnalyser(); an.fftSize = 2048;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const data = new Float32Array(an.fftSize);
+      let peak = 0;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        an.getFloatTimeDomainData(data);
+        for (const v of data) peak = Math.max(peak, Math.abs(v));
+      }
+      if (peak < 0.003) return { level: "warn", text: "El micrófono está conectado, pero no se oye nada: habla cerca y repite" };
+      if (peak > 0.98) return { level: "warn", text: "El micrófono satura: baja el volumen de entrada" };
+      return { level: "ok", text: "El micrófono se oye bien" };
+    } catch (err) {
+      return { level: "alert", text: err && err.name === "NotAllowedError"
+        ? "No hay permiso para usar el micrófono (icono del candado, en la barra de direcciones)" : "No se encuentra ningún micrófono" };
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (ctx) ctx.close().catch(() => {});
+    }
+  }
+  async function runCheck() {
+    el.runCheck.disabled = true;
+    el.checks.innerHTML = "<li>Comprobando…</li>";
+    const [mic, srv] = await Promise.all([micCheck(),
+      fetch(serverBase() + "/api/comprobar", { cache: "no-store" }).then((r) => r.json())
+        .catch(() => ({ checks: [{ level: "alert", text: "El servidor no responde: arráncalo con «npm start»" }] }))]);
+    const icon = { ok: "✅", warn: "⚠️", alert: "❌" };
+    el.checks.innerHTML = [mic, ...srv.checks].map((c) => `<li>${icon[c.level]} ${escapeHtml(c.text)}</li>`).join("");
+    el.runCheck.disabled = false;
+  }
+
+  parseGlossary(); showTerms();
+  if (el.engine.value !== "whisper" && "Translator" in self && trCode(el.src.value) !== trCode(el.tgt.value)) {
     Translator.availability({ sourceLanguage: trCode(el.src.value), targetLanguage: trCode(el.tgt.value) })
       .then((a) => (a === "available" ? ensureTranslator() : null))
       .then(() => { if (!state.running) setStatus("", "Listo"); })
       .catch(() => {});
   }
   if (!SR && el.engine.value !== "whisper") showBanner("Este navegador no tiene reconocimiento de voz. Abre esta página en Google Chrome (o Microsoft Edge) en un ordenador, o usa el motor Whisper.");
-  else if (!("Translator" in self)) showBanner("Este navegador no tiene el traductor integrado (necesita Chrome 138+ en ordenador). La transcripción funcionará, pero sin traducción.");
+  else if (el.engine.value !== "whisper" && !("Translator" in self)) showBanner("Este navegador no tiene el traductor integrado (necesita Chrome 138+ en ordenador). La transcripción funcionará, pero sin traducción.");
 })();
 </script>
 </body>

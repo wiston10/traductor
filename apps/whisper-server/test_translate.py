@@ -27,6 +27,54 @@ def test_glosario_biblico():
     assert g.size("es", "de") == 0
 
 
+def test_glosario_propio_y_palabras_ambiguas():
+    g = T.Glossary()
+    assert g.apply("Der Bus kommt.", "de", "es") == "Der Bus kommt."            # no es Buz
+    assert g.apply("Le pont de Bâle", "fr", "es") == "Le pont de Bâle"          # no es el Ponto
+    assert g.apply("Christmas Eve. Eve ate.", "en", "es") == "Christmas Eve. Eva ate."
+    assert g.apply("they are gentils and AI", "fr", "es") == "they are gentils and AI"
+    assert "Santa Cena" in g.apply("Das ABENDMAHL.", "de", "es")
+    n = g.set_user({"de>es": {"Pfarrei": "parroquia", "Abendmahl": "Cena del Señor"},
+                    "mal": {"a": "b"}, "de>fr": {"x": 3}}, True)
+    assert n == 2
+    assert g.apply("Das Abendmahl in der pfarrei.", "de", "es") == "Das Cena del Señor in der parroquia."
+    g.set_user({}, False)                                    # glosario bíblico desactivado en la página
+    assert g.apply("Das Abendmahl.", "de", "es") == "Das Abendmahl."
+    assert g.set_user("basura") == 0 and "Santa Cena" in g.apply("Das Abendmahl.", "de", "es")
+
+
+def test_cada_idioma_sale_en_cuanto_esta():
+    fake = _FakeOllama(delay=0.15)
+    hib = T.HybridBackend(T.FakeBackend(), T.OllamaTranslator(post=fake.post, get=fake.get), ["es"], timeout=2)
+    svc = T.TranslationService(hib)
+    got = []
+
+    async def run():
+        return await svc.translate("Gott ist treu.", "de", ["es", "en"], on_result=lambda r, t: got.append((sorted(r), t)))
+    out, _took = asyncio.run(run())
+    assert sorted(out) == ["en", "es"] and [g[0] for g in got] == [["en"], ["es"]], got
+    assert got[0][1] < 0.1 < got[1][1]                       # NLLB no espera a Ollama
+    svc.busy = True                                          # con cola, solo el motor rápido
+    n = len(fake.bodies)
+    assert svc.translate_sync("Hallo du.", "de", ["es"]) == {"es": "[es] Hallo du."} and len(fake.bodies) == n
+
+
+def test_traduccion_que_no_contesta():
+    svc = T.TranslationService(T.FakeBackend(delay=0.4))
+    late = []
+
+    async def run():
+        try:
+            await svc.translate("Eins.", "de", ["es"], timeout=0.1, on_result=lambda r, _t: late.append(r))
+            raise AssertionError("debía agotar el tiempo")
+        except asyncio.TimeoutError:
+            pass
+        assert svc.abandoned == 1
+        await asyncio.sleep(0.5)
+    asyncio.run(run())
+    assert late == [{"es": "[es] Eins."}] and svc.abandoned == 0        # llega tarde, pero llega
+
+
 def test_frases_fijas():
     f = T.FixedPhrases()
     assert f.lookup("Amen.", "es") == "Amén."

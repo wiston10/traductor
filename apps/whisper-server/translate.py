@@ -22,6 +22,9 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable
+
+from model_versions import load_with_cache, revision_for
 
 log = logging.getLogger("whisper-server")
 
@@ -80,15 +83,55 @@ def clean_targets(targets, src: str) -> list[str]:
 # ---------------------------------------------------------------------------
 # Glosario y frases fijas
 # ---------------------------------------------------------------------------
+# Palabras del glosario bíblico que a veces no son el término: se dejan como están según lo que
+# haya justo delante («Christmas Eve» no es Eva). La página usa la misma regla (js/glosario.js).
+NOT_AFTER = {"eve": re.compile(r"(?:christmas|new year['’]?s)\s+$", re.IGNORECASE)}
+MAX_USER_TERMS = 2000
+PAIR_RE = re.compile(r"^[a-z]{2,3}>[a-z]{2,3}$")
+
+
+def same_case(term: str, found: str) -> bool:
+    """
+    ¿Está escrito como el término? «Pont» (Ponto) no es «pont» (puente), ni «Ai» es «AI».
+    Se admite TODO EN MAYÚSCULAS solo en palabras largas («JESAJA»).
+    """
+    a, b = "".join(term.split()), "".join(found.split())
+    return a == b or (len(b) > 4 and b.isupper())
+
+
 class Glossary:
     """
     Mismo comportamiento que la página: antes de traducir, los términos del idioma de origen
     se sustituyen por su forma fija en el idioma de destino (nombres bíblicos, «Abendmahl» → «Santa Cena»).
+
+    Los términos propios que manda la página (set_user) mandan sobre el glosario incorporado y
+    no distinguen mayúsculas; los del incorporado sí (ver same_case).
     """
 
     def __init__(self, directory: Path = GLOSSARY_DIR):
         self.directory = directory
-        self._cache: dict[str, tuple[re.Pattern | None, dict[str, str]]] = {}
+        self.user: dict[str, dict[str, str]] = {}
+        self.builtin = True
+        self._cache: dict[str, tuple[re.Pattern | None, dict[str, tuple[str, str, bool]]]] = {}
+
+    def set_user(self, glossary, builtin: bool = True) -> int:
+        """Términos propios de la página: {"de>es": {"Pfarrei": "parroquia"}}. Devuelve cuántos valen."""
+        clean: dict[str, dict[str, str]] = {}
+        total = 0
+        for pair, terms in (glossary.items() if isinstance(glossary, dict) else ()):
+            if not isinstance(pair, str) or not PAIR_RE.match(pair) or not isinstance(terms, dict):
+                continue
+            for k, v in terms.items():
+                if total >= MAX_USER_TERMS or not isinstance(v, str):
+                    continue
+                k, v = " ".join(k.split())[:80], " ".join(v.split())[:80]
+                if k and v:
+                    clean.setdefault(pair, {})[k] = v
+                    total += 1
+        if clean != self.user or bool(builtin) != self.builtin:
+            self.user, self.builtin = clean, bool(builtin)
+            self._cache = {}                      # se recalcula al usarlo (otro hilo puede estar leyendo)
+        return total
 
     def _load(self, pair: str):
         if pair in self._cache:
@@ -96,19 +139,24 @@ class Glossary:
         a, b = pair.split(">")
         path = self.directory / f"{a}-{b}.json"
         entries: dict[str, str] = {}
-        if path.exists():
+        if self.builtin and path.exists():
             try:
                 entries = json.loads(path.read_text(encoding="utf-8")).get("entries", {})
             except ValueError:
                 log.warning("Glosario ilegible: %s", path)
-        norm = {" ".join(k.lower().split()): v for k, v in entries.items()}
+        mine = self.user.get(pair, {})
+        mine_norm = {k.lower() for k in mine}
+        entries = {k: v for k, v in entries.items() if " ".join(k.lower().split()) not in mine_norm}
+        entries.update(mine)
+        norm = {" ".join(k.lower().split()): (k, v, k in mine) for k, v in entries.items()}
         keys = sorted(entries, key=len, reverse=True)
         pattern = None
         if keys:
             body = "|".join(re.escape(k).replace(r"\ ", r"\s+") for k in keys)
             pattern = re.compile(rf"(?<![\w])(?:{body})(?![\w])", re.IGNORECASE)
-        self._cache[pair] = (pattern, norm)
-        return self._cache[pair]
+        loaded = (pattern, norm)
+        self._cache[pair] = loaded
+        return loaded
 
     def size(self, src: str, tgt: str) -> int:
         return len(self._load(f"{short_code(src)}>{short_code(tgt)}")[1])
@@ -117,7 +165,18 @@ class Glossary:
         pattern, norm = self._load(f"{short_code(src)}>{short_code(tgt)}")
         if not pattern:
             return text
-        return pattern.sub(lambda m: norm.get(" ".join(m.group(0).lower().split()), m.group(0)), text)
+
+        def repl(m: re.Match) -> str:
+            found = m.group(0)
+            key = " ".join(found.lower().split())
+            term, value, mine = norm.get(key, (found, found, True))
+            if mine:
+                return value
+            before = NOT_AFTER.get(key)
+            if not same_case(term, found) or (before and before.search(text[:m.start()])):
+                return found
+            return value
+        return pattern.sub(repl, text)
 
 
 class FixedPhrases:
@@ -156,11 +215,18 @@ class FixedPhrases:
 # ---------------------------------------------------------------------------
 # Motores
 # ---------------------------------------------------------------------------
+Emit = Callable[[dict[str, str]], None]
+
+
 class _Backend:
     name = "?"
 
     def translate_many(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
         raise NotImplementedError
+
+    def translate_stream(self, text: str, src: str, targets: list[str], emit: Emit, busy: bool = False) -> None:
+        """Llama a `emit` con cada idioma en cuanto está. NLLB los termina todos a la vez."""
+        emit(self.translate_many(text, src, targets))
 
 
 class Ct2Backend(_Backend):
@@ -177,7 +243,8 @@ class Ct2Backend(_Backend):
                                                  compute_type="int8" if device == "cpu" else "auto",
                                                  inter_threads=1, intra_threads=threads)
         self.name = f"nllb-ct2-{device}"
-        self.tok = AutoTokenizer.from_pretrained(HF_MODEL)
+        self.tok = load_with_cache(HF_MODEL, lambda: AutoTokenizer.from_pretrained(
+            HF_MODEL, revision=revision_for(HF_MODEL, weights=False)), weights=False)
         self.beams = beams
 
     def translate_many(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
@@ -203,8 +270,9 @@ class HfBackend(_Backend):
 
     def __init__(self, beams: int = 2):
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
-        self.tok = AutoTokenizer.from_pretrained(HF_MODEL)
-        self.model = AutoModelForSeq2SeqLM.from_pretrained(HF_MODEL)
+        self.tok, self.model = load_with_cache(HF_MODEL, lambda: (
+            AutoTokenizer.from_pretrained(HF_MODEL, revision=revision_for(HF_MODEL)),
+            AutoModelForSeq2SeqLM.from_pretrained(HF_MODEL, revision=revision_for(HF_MODEL))))
         self.model.eval()
         self.beams = beams
 
@@ -356,26 +424,30 @@ class HybridBackend(_Backend):
             log.warning("Ollama falla seguido: 60 s solo con NLLB")
 
     def translate_many(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
-        use_llm = self._llm_available() and src in ENGLISH_NAMES
+        out: dict[str, str] = {}
+        self.translate_stream(text, src, targets, out.update)
+        return out
+
+    def translate_stream(self, text: str, src: str, targets: list[str], emit: Emit, busy: bool = False) -> None:
+        """Lo de NLLB sale en cuanto está, sin esperar a Ollama. `busy`: hay cola, solo NLLB."""
+        use_llm = self._llm_available() and src in ENGLISH_NAMES and not (busy and self.fallback)
         llm_t = [t for t in targets if use_llm and t in self.llm_langs]
         rest = [t for t in targets if t not in llm_t]
         deadline = time.monotonic() + self.timeout
         futures = {t: self._pool.submit(self.llm.translate, text, src, t, self.timeout) for t in llm_t}
-        out: dict[str, str] = {}
         if rest and self.fallback:
-            out.update(self.fallback.translate_many(text, src, rest))
+            emit(self.fallback.translate_many(text, src, rest))
         failed = []
         for t, fut in futures.items():
             try:
-                out[t] = fut.result(timeout=max(0.0, deadline - time.monotonic()))
+                emit({t: fut.result(timeout=max(0.0, deadline - time.monotonic()))})
                 self.failures = 0
                 self.llm_used += 1
             except Exception as exc:  # noqa: BLE001  (incluye el tiempo agotado)
                 self._failed(t, exc)
                 failed.append(t)
         if failed and self.fallback:
-            out.update(self.fallback.translate_many(text, src, failed))
-        return out
+            emit(self.fallback.translate_many(text, src, failed))
 
 
 def parse_langs(value: str) -> list[str]:
@@ -431,18 +503,30 @@ class TranslationService:
         self.backend = backend
         self.glossary = glossary or Glossary()
         self.fixed = fixed or FixedPhrases()
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nllb")
+        self._pool = self._new_pool()
+        self.abandoned = 0              # traducciones que nunca terminaron (su hilo sigue ocupado)
+        self.busy = False               # hay frases en espera: solo el motor rápido
+
+    @staticmethod
+    def _new_pool() -> ThreadPoolExecutor:
+        return ThreadPoolExecutor(max_workers=1, thread_name_prefix="nllb")
 
     @property
     def name(self) -> str:
         return self.backend.name
 
-    def translate_sync(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
+    def translate_sync(self, text: str, src: str, targets: list[str], emit: Emit | None = None) -> dict[str, str]:
+        """Todos los idiomas. Con `emit`, además avisa de cada uno en cuanto está."""
         src = short_code(src)
         targets = clean_targets(targets, src)
         if not text.strip() or not targets or src not in ALL_LANGUAGES:
             return {}
         out: dict[str, str] = {}
+
+        def ready(result: dict[str, str]) -> None:
+            out.update(result)
+            if emit and result:
+                emit(result)
         # Frases fijas primero; el resto se agrupa por texto de entrada (el glosario lo cambia por destino)
         groups: dict[str, list[str]] = {}
         for t in targets:
@@ -451,12 +535,43 @@ class TranslationService:
                 out[t] = fixed
                 continue
             groups.setdefault(self.glossary.apply(text, src, t), []).append(t)
+        if out and emit:
+            emit(dict(out))
         for source_text, tgts in groups.items():
-            out.update(self.backend.translate_many(source_text, src, tgts))
+            self.backend.translate_stream(source_text, src, tgts, ready, busy=self.busy)
         return {t: out[t] for t in targets if t in out}
 
-    async def translate(self, text: str, src: str, targets: list[str]) -> tuple[dict[str, str], float]:
+    async def translate(self, text: str, src: str, targets: list[str], timeout: float | None = None,
+                        on_result: Callable[[dict[str, str], float], None] | None = None,
+                        ) -> tuple[dict[str, str], float]:
+        """
+        Traduce en su hilo. `on_result` recibe cada idioma en cuanto está; también los que lleguen
+        después de agotarse `timeout` (la frase ya se mostró sin traducir y así se corrige).
+        """
         t0 = time.monotonic()
         loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(self._pool, self.translate_sync, text, src, targets)
+
+        def emit(result: dict[str, str]) -> None:
+            if on_result:
+                try:
+                    loop.call_soon_threadsafe(on_result, dict(result), time.monotonic() - t0)
+                except RuntimeError:            # el servidor ya se cerró
+                    pass
+        job = self._pool.submit(self.translate_sync, text, src, targets, emit)
+        waiting = asyncio.wrap_future(job)
+        done, _ = await asyncio.wait({waiting}, timeout=timeout)
+        if not done:
+            # El hilo no se puede parar: se deja terminar solo y las frases siguientes usan otro
+            self.abandoned += 1
+            job.add_done_callback(self._finished_late)
+            self._pool.shutdown(wait=False)
+            self._pool = self._new_pool()
+            raise asyncio.TimeoutError
+        result = waiting.result()
+        await asyncio.sleep(0)                  # que salgan los avisos de on_result antes de volver
         return result, time.monotonic() - t0
+
+    def _finished_late(self, job) -> None:
+        self.abandoned -= 1
+        if not job.cancelled() and job.exception():
+            log.warning("La traducción atrasada terminó con error: %s", job.exception())

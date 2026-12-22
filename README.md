@@ -18,8 +18,8 @@ navegador o en el propio Mac.
             │ audio
             ▼
  ┌──────────────────────────┐   alemán estándar, francés, inglés
- │ Motor de voz             │── Chrome (reconocimiento de Google, necesita internet)
- │                          │── Whisper suizo-alemán (en el Mac, sin internet)
+ │ Motor de voz             │── Whisper suizo-alemán (por defecto: en el Mac, sin internet)
+ │                          │── Chrome (opcional: envía el audio a Google)
  └──────────────────────────┘
             │ texto original
             ▼
@@ -35,34 +35,42 @@ navegador o en el propio Mac.
 
 | Carpeta | Qué es | Estado |
 |---|---|---|
-| `apps/web` | La página del apuntador (un solo `index.html`) | **En uso** |
+| `apps/web` | La página del apuntador (`index.html` + `js/`), la del oyente, la sala y la corrección | **En uso** |
 | `apps/whisper-server` | Servidor local con Whisper ajustado a suizo alemán; también sirve la página | **En uso** |
-| `tools` | Glosario, conversión de modelos, instalación de NLLB, comprobación de páginas | En uso |
+| `apps/puente` | Opcional: página en tu hosting para que los móviles entren por internet | En uso |
+| `tools` | Instalador, comprobación, glosario y conversión de modelos | En uso |
 
 La app de iPhone (Expo) está guardada en la rama `archivo/movil`: se retomará con la fase de oyentes.
 
 ## Puesta en marcha (Mac con chip Apple)
 
-Una sola vez:
+Hace falta macOS 14 o posterior, Python 3.12 a 3.14 y unos 8 GB de disco. Una sola vez:
 ```bash
-cd apps/whisper-server
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+npm run setup
 ```
+```bash
+npm run check
+```
+`setup` instala las piezas con versiones fijas y el traductor. `check` dice si falta algo.
 
-Cada culto:
-```bash
-npm start            # o: cd apps/whisper-server && .venv/bin/python server.py
-```
-Abre **http://localhost:8765** en Google Chrome (versión 138 o posterior, en ordenador).
+Cada culto: **doble clic en `Traductor.command`**. Arranca el servidor con la sala para móviles,
+evita que el Mac se duerma y abre la página en Chrome. Desde la Terminal es lo mismo que
+`npm run start:sala`; con `npm start` funciona solo en este ordenador, sin móviles.
+La página está en **http://localhost:8765** (Google Chrome en ordenador).
 
 1. Pega el enlace del directo y pulsa **Mostrar al lado** (opcional).
-2. Elige el motor: **Whisper** para suizo alemán; **Chrome** para alemán estándar, francés o inglés.
+2. La voz se reconoce en este Mac (**Whisper**). Para una prédica en francés, inglés u otro idioma,
+   arranca con `npm start -- --model turbo --language fr`, o elige **Chrome** sabiendo que envía el audio a Google.
 3. Pulsa **Empezar** y, si usas el audio del directo, comparte la pestaña con **«Compartir audio»**.
-4. Ajusta el **ritmo de lectura** y la **línea guía**.
+4. Ajusta el **ritmo de lectura** y la **línea guía**. Mientras transmites, la barra solo muestra lo
+   necesario; **Ajustes** enseña el resto.
+5. Mira el **semáforo** de arriba a la derecha: verde «Todo bien», naranja con retraso, rojo si algo falla.
 
-Para que los oyentes lo sigan en el móvil: arranca con `npm run start:sala` y abre
-**http://localhost:8765/sala** (código QR y PIN para proyectar).
+Si se corta la conexión con el servidor, la página vuelve a conectar sola y no pierde lo dicho (guarda
+hasta 15 segundos). Si se reinicia el servidor, el PIN y las últimas frases se conservan.
+
+Para que los oyentes lo sigan en el móvil, abre **http://localhost:8765/sala** (código QR y PIN para
+proyectar). Al acabar, pulsa allí **Terminar evento**: borra las frases y crea un PIN nuevo.
 
 Más detalles: [`apps/web/README.md`](apps/web/README.md) y
 [`apps/whisper-server/README.md`](apps/whisper-server/README.md).
@@ -89,21 +97,27 @@ sacar el informe automático de rendimiento (`apps/whisper-server/report.py`).
 ## Pruebas
 
 ```bash
-npm test   # páginas + servidor, sin modelos (también corre en GitHub en cada push)
+npm test   # páginas + servidor + puente PHP (si hay PHP), sin modelos; también en GitHub en cada push
 ```
 
 Licencias de los modelos (dos son solo para uso no comercial): [`AVISO_LICENCIAS.md`](AVISO_LICENCIAS.md).
 
 ## Privacidad
 
-- Motor **Whisper**: el audio no sale del Mac.
-- Motor **Chrome**: el audio se envía a Google para reconocer la voz.
-- La traducción siempre se hace en el ordenador (NLLB en el Mac o el traductor de Chrome). No se guarda nada salvo lo que el
-  intérprete descargue con el botón **Descargar**.
+- Motor **Whisper** (por defecto): el audio no sale del Mac.
+- Motor **Chrome**: el audio se envía a Google para reconocer la voz. La página lo avisa al elegirlo.
+- La traducción siempre se hace en el ordenador (NLLB en el Mac o el traductor de Chrome). 
+- Qué se guarda en el Mac, y solo en el Mac:
+  - El PIN y las últimas frases del evento, para seguir tras un reinicio (`.sala-actual.json`, solo lo
+    puede leer tu usuario). Se borran con **Terminar evento** o a las 6 horas. Se desactiva con `--no-recordar-sala`.
+  - Tiempos de funcionamiento, sin texto (`metrics/`). Se desactiva con `--no-metrics`.
+  - Audio y texto, **solo** si activas «Guardar para entrenamiento» con permiso de quien predica. Cada
+    sesión se puede borrar en **Corregir**; con `--caducidad-dias 90` se borran solas.
+- Con el puente, el hosting guarda el texto de las últimas 200 frases hasta «Terminar evento» (o 6 horas).
 
 ## Recomendaciones
 
 - Guarda el proyecto **fuera de iCloud** (por ejemplo `~/dev/traductor`): iCloud puede
-  quitar archivos del disco mientras se trabaja.
+  quitar archivos del disco mientras se trabaja. `npm run check` avisa si pasa.
 - La calidad depende sobre todo del audio: mejor un cable desde la mesa de sonido o el
   audio del directo que un micrófono al fondo de la sala.

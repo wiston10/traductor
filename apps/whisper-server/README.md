@@ -10,26 +10,30 @@ Gratis, sin claves y el audio no sale del ordenador.
 
 ## Requisitos
 - Mac con chip Apple (M1 o posterior), 16 GB de RAM recomendados.
-- Python 3.10 o posterior.
+- macOS 14 o posterior y Python 3.12, 3.13 o 3.14.
 - La primera vez descarga el modelo (~1,6 GB); después funciona sin internet
   (la traducción de Chrome también es local).
 
 ## Instalación (una sola vez)
+Desde la carpeta principal del proyecto:
 ```bash
-cd apps/whisper-server
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+npm run setup
 ```
+Instala las piezas con las versiones exactas de `requirements-lock.txt` y el traductor.
+`npm run check` comprueba el resultado sin cambiar nada.
 
 ## Uso
+Doble clic en `Traductor.command`, o `npm run start:sala` (con móviles) o `npm start` (sin móviles).
+Abre **http://localhost:8765** en Chrome (el servidor ya sirve la página) y pulsa **Empezar**.
+
+## Actualizar versiones
+Las versiones están fijas a propósito: una actualización automática no puede romper un culto.
+Para subirlas, cambia `requirements.txt` y vuelve a generar el archivo de versiones exactas:
 ```bash
-cd apps/whisper-server
-source .venv/bin/activate
-python3 server.py
+MACOSX_DEPLOYMENT_TARGET=14.0 uv pip compile requirements.txt requirements-mt.txt --python-platform macos --python-version 3.12 -o requirements-lock.txt
 ```
-Abre **http://localhost:8765** en Chrome (el servidor ya sirve la página).
-En la barra elige **Voz: Whisper suizo-alemán** y pulsa **Empezar**.
+Después `npm run setup`, `npm test` y una prueba con voz real. Los modelos también tienen su revisión
+fija (`model_versions.py`); si ya hay uno descargado, se usa ese y no se busca nada en internet.
 
 ## Ajustes útiles
 | Opción | Por defecto | Qué hace |
@@ -43,7 +47,13 @@ En la barra elige **Voz: Whisper suizo-alemán** y pulsa **Empezar**.
 | `--beam 3` | 1 | Búsqueda más amplia en frases definitivas: quizá más acierto, seguro más lento. Medir |
 | `--context confirmed` | none | Da a Whisper el final de la frase anterior como contexto. Medir |
 | `--translate off` | auto | Traducción NLLB en el servidor (auto = si está instalada) |
-| `--mt-beams 1` | 2 | Traducción más rápida (algo menos cuidada) |
+| `--mt-beams 2` | 1 | Traducción más lenta y quizá algo más cuidada |
+| `--whisper-timeout 15` | 15 | Si una frase tarda más, Whisper se reinicia solo y la repite |
+| `--whisper-en-hilo` | — | Whisper dentro del servidor, como antes (no se puede reiniciar solo) |
+| `--unir-frases 3` | 0 (apagado) | Une trozos hasta el punto, esperando como mucho 3 s: mejor traducción, más espera. Medir |
+| `--no-recordar-sala` | — | No guardar PIN ni frases para seguir tras un reinicio |
+| `--caducidad-dias 90` | 0 (nunca) | Borrar solas las sesiones de entrenamiento más antiguas |
+| `--allow-host NOMBRE` | — | Aceptar otro nombre de servidor (detrás de un proxy) |
 | `--engine mock` | torch | Whisper **simulado**: sin modelo, para probar todo lo demás |
 | `--verbose` | — | Muestra cuánto tarda cada paso |
 | `--allow-origin URL` | — | Permitir que otra web (p. ej. la página publicada en GitHub Pages) use el servidor |
@@ -51,9 +61,24 @@ En la barra elige **Voz: Whisper suizo-alemán** y pulsa **Empezar**.
 Si aparece «Whisper va lento», el Mac no da abasto: sube `--partial-every`
 o prueba un Mac más potente.
 
+## Semáforo y averías
+Arriba a la derecha, la página dice cómo va todo. Los mismos datos, sin texto de la prédica, están en
+http://localhost:8765/healthz
+
+| Qué pasa | Qué hace el servidor |
+|---|---|
+| Se corta la página del operador | Espera 20 s sin avisar a los móviles; la página vuelve sola y manda el audio que guardó (hasta 15 s) |
+| Whisper se cuelga | Pasados 15 s lo reinicia y repite esa frase. El audio se sigue guardando |
+| La traducción falla o no contesta | Reintenta; si no, muestra el original marcado «sin traducir». Tras 3 fallos descansa 60 s |
+| Se acumula trabajo | Corta en las pausas para no hacer trozos enormes y traduce primero los idiomas con más oyentes |
+| Se reinicia el servidor | Mismo PIN y mismos pases: los móviles vuelven solos |
+| Se abre otra página de operador | La segunda no manda hasta pulsar «Transmitir desde aquí» |
+
 ## Seguridad
-Solo acepta conexiones de páginas abiertas en este ordenador (`localhost`). Otra web abierta
-en el navegador no puede usar el servidor a escondidas.
+Solo acepta conexiones de páginas abiertas en este ordenador (`localhost`). Otra web abierta en el
+navegador no puede usar el servidor a escondidas: se comprueban el origen y el nombre del servidor.
+Si abres `index.html` con doble clic (dirección `file://`), Whisper no conectará: usa
+http://localhost:8765 o arranca con `--allow-origin null`.
 
 ## Pruebas
 ```bash
@@ -76,6 +101,14 @@ Las mismas pruebas corren solas en GitHub en cada push (`.github/workflows/ci.ym
 | `rooms.py` | La sala: PIN, pases, reparto a los móviles por idioma, reconexión |
 | `protocol.py` | Formato de los mensajes: versión y número de frase |
 | `net.py` | Qué páginas pueden conectarse |
+| `pages.py` | Entrega las páginas con sus cabeceras de seguridad |
+| `asr_process.py` | Whisper en su propio proceso, para reiniciarlo si se cuelga |
+| `health.py` | El semáforo: retraso, memoria, temperatura, errores |
+| `supervise.py` | Vuelve a arrancar una tarea interna que falla |
+| `room_state.py` | Recordar PIN y frases entre reinicios |
+| `model_versions.py` | Revisión fija de cada modelo |
+| `bridge.py` | Envío del texto al hosting (`apps/puente`) |
+| `idea.py` · `metrics.py` · `training_store.py` | Modo idea · tiempos · frases guardadas |
 
 ## Traducción en el servidor (NLLB-200, 15 idiomas)
 
@@ -105,7 +138,8 @@ Probar `--mt-device mps` solo en un culto de prueba, mirando con `report.py` que
 Con un solo idioma (el intérprete) tarda unos 0,6 s.
 La página pide al servidor el idioma que tenga elegido como destino; si el servidor no puede,
 traduce Chrome como antes. Solo se traducen los idiomas que alguien pide.
-Antes de traducir se aplica el glosario bíblico (hoy solo hacia el español) y las frases fijas
+Antes de traducir se aplican **tus términos** (Ajustes, cualquier pareja de idiomas; llegan también a los
+móviles), el glosario bíblico (hoy solo hacia el español) y las frases fijas
 («Amen.», «Halleluja!») en los idiomas con forma revisada.
 
 ### Sala por internet: puente en tu hosting
@@ -169,7 +203,7 @@ Cómo funciona por dentro:
 - **Seguridad:** desde la red solo se puede abrir la página del oyente y su conexión. El audio, la
   corrección, las frases guardadas y el modo idea solo funcionan desde el propio Mac.
 - La primera vez, macOS preguntará si Python puede aceptar conexiones entrantes: **Permitir**.
-- El PIN cambia en cada arranque. Para fijarlo: `npm run start:sala -- --pin 2026`.
+- El PIN se conserva hasta pulsar **Terminar evento** (en `/sala`) o 6 horas. Para fijarlo: `npm run start:sala -- --pin 2026`.
 - Sin https (red local) el móvil puede apagar la pantalla; los oyentes pueden subir el tiempo de bloqueo.
 
 Medir el objetivo del paso 5 (90 % de las frases en menos de 3 s) después de un culto de prueba:
@@ -191,7 +225,8 @@ npm start -- --model turbo --language en
    Cada frase se guarda en `training-data/<fecha_hora>/` (audio WAV + texto). No va a git.
 2. Abre **http://localhost:8765/corregir**: escucha cada frase, corrige el texto en
    **alemán estándar** y pulsa **Enter** (guarda y pasa a la siguiente).
-   `Alt+R` repite el audio, `Alt+D` descarta (música, ruido, no se entiende).
+   `Alt+R` repite el audio, `Alt+D` descarta (música, ruido, no se entiende), `Alt+Z` deshace.
+   **Borrar sesión** elimina el audio y el texto de ese día (pide confirmarlo).
    Marca 1 de cada 5 cultos como **Prueba**: esos sirven para medir y nunca se entrenan.
 3. Mide el acierto real (no carga el modelo):
    ```bash

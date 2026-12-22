@@ -30,6 +30,11 @@
   main { flex: 1; overflow-y: auto; padding: 16px 16px calc(env(safe-area-inset-bottom) + 72px); }
   .line { font-size: var(--size); line-height: 1.45; margin: 0 0 0.75em; }
   .line.pending { color: var(--muted); }
+  .line.failed > span:first-child { font-style: italic; }
+  .line .mark { font-size: 13px; color: var(--warn); margin-inline-start: 8px; }
+  .line .mark:empty { display: none; }
+  .notice { color: var(--warn); font-size: 15px; margin: 0 0 12px; }
+  .notice[hidden] { display: none; }
   .line .orig { display: none; font-size: 0.7em; color: var(--muted); margin-top: 2px; }
   body.show-orig .line .orig { display: block; }
   .line:last-child > span:first-child { font-weight: 600; }
@@ -61,6 +66,7 @@
     <button id="joinBtn">Entrar</button>
     <div id="joinMsg"></div>
   </section>
+  <p class="notice" id="notice" role="status" hidden></p>
   <div id="lines" aria-live="polite"><p class="empty" id="empty">Esperando la primera frase…</p></div>
 </main>
 <button id="newer">↓ Frases nuevas</button>
@@ -74,33 +80,97 @@
     ["it", "Italiano"], ["tr", "Türkçe"], ["uk", "Українська"], ["fa", "فارسی"], ["ti", "ትግርኛ"], ["pl", "Polski"]
   ];
   const RTL = new Set(["ar", "ur", "fa"]);
-  // Textos de la pantalla: en el idioma elegido si están revisados; si no, en inglés
+  // Textos de la pantalla. Los de es, en, de, fr, pt e it estaban ya revisados; los demás (y las tres
+  // últimas entradas de todos) son de diciembre de 2026 y falta que los lea una persona que hable
+  // cada idioma. El tigriña (ti) se queda en inglés hasta tener a alguien que lo escriba bien.
   const UI = {
     es: { live: "En directo", waiting: "Esperando a que empiece", connecting: "Conectando…", retrying: "Sin conexión · reintentando",
       off: "Sin conectar", title: "Traducción en directo", help: "Escribe el PIN que aparece en la pantalla.", enter: "Entrar",
-      first: "Esperando la primera frase…", newer: "↓ Frases nuevas", orig: "Original", badpin: "PIN incorrecto", wait: "Demasiados intentos: espera unos minutos", full: "La sala está llena" },
+      first: "Esperando la primera frase…", newer: "↓ Frases nuevas", orig: "Original", badpin: "PIN incorrecto", wait: "Demasiados intentos: espera unos minutos", full: "La sala está llena",
+      raw: "sin traducir", many: "Demasiados idiomas a la vez: verás el original", ended: "El evento ha terminado" },
     en: { live: "Live", waiting: "Waiting for the service to start", connecting: "Connecting…", retrying: "No connection · retrying",
       off: "Not connected", title: "Live translation", help: "Enter the PIN shown on the screen.", enter: "Join",
-      first: "Waiting for the first sentence…", newer: "↓ New sentences", orig: "Original", badpin: "Wrong PIN", wait: "Too many attempts: wait a few minutes", full: "The room is full" },
+      first: "Waiting for the first sentence…", newer: "↓ New sentences", orig: "Original", badpin: "Wrong PIN", wait: "Too many attempts: wait a few minutes", full: "The room is full",
+      raw: "not translated", many: "Too many languages at once: you will see the original", ended: "The event has ended" },
     de: { live: "Live", waiting: "Wartet auf den Beginn", connecting: "Verbinde…", retrying: "Keine Verbindung · neuer Versuch",
       off: "Nicht verbunden", title: "Live-Übersetzung", help: "Gib die PIN ein, die auf dem Bildschirm steht.", enter: "Beitreten",
-      first: "Warte auf den ersten Satz…", newer: "↓ Neue Sätze", orig: "Original", badpin: "Falsche PIN", wait: "Zu viele Versuche: bitte ein paar Minuten warten", full: "Der Raum ist voll" },
+      first: "Warte auf den ersten Satz…", newer: "↓ Neue Sätze", orig: "Original", badpin: "Falsche PIN", wait: "Zu viele Versuche: bitte ein paar Minuten warten", full: "Der Raum ist voll",
+      raw: "nicht übersetzt", many: "Zu viele Sprachen gleichzeitig: du siehst das Original", ended: "Die Veranstaltung ist zu Ende" },
     fr: { live: "En direct", waiting: "En attente du début", connecting: "Connexion…", retrying: "Pas de connexion · nouvel essai",
       off: "Non connecté", title: "Traduction en direct", help: "Saisissez le code PIN affiché à l’écran.", enter: "Entrer",
-      first: "En attente de la première phrase…", newer: "↓ Nouvelles phrases", orig: "Original", badpin: "Code PIN incorrect", wait: "Trop d’essais : attendez quelques minutes", full: "La salle est pleine" },
+      first: "En attente de la première phrase…", newer: "↓ Nouvelles phrases", orig: "Original", badpin: "Code PIN incorrect", wait: "Trop d’essais : attendez quelques minutes", full: "La salle est pleine",
+      raw: "non traduit", many: "Trop de langues à la fois : vous verrez l’original", ended: "L’événement est terminé" },
     pt: { live: "Ao vivo", waiting: "Aguardando o início", connecting: "Conectando…", retrying: "Sem conexão · tentando de novo",
       off: "Desconectado", title: "Tradução ao vivo", help: "Digite o PIN que aparece na tela.", enter: "Entrar",
-      first: "Aguardando a primeira frase…", newer: "↓ Novas frases", orig: "Original", badpin: "PIN incorreto", wait: "Tentativas demais: espere alguns minutos", full: "A sala está cheia" },
+      first: "Aguardando a primeira frase…", newer: "↓ Novas frases", orig: "Original", badpin: "PIN incorreto", wait: "Tentativas demais: espere alguns minutos", full: "A sala está cheia",
+      raw: "sem tradução", many: "Idiomas demais ao mesmo tempo: você verá o original", ended: "O evento terminou" },
     it: { live: "In diretta", waiting: "In attesa dell’inizio", connecting: "Connessione…", retrying: "Nessuna connessione · nuovo tentativo",
       off: "Non connesso", title: "Traduzione in diretta", help: "Inserisci il PIN mostrato sullo schermo.", enter: "Entra",
-      first: "In attesa della prima frase…", newer: "↓ Nuove frasi", orig: "Originale", badpin: "PIN errato", wait: "Troppi tentativi: attendi qualche minuto", full: "La sala è piena" }
+      first: "In attesa della prima frase…", newer: "↓ Nuove frasi", orig: "Originale", badpin: "PIN errato", wait: "Troppi tentativi: attendi qualche minuto", full: "La sala è piena",
+      raw: "non tradotto", many: "Troppe lingue insieme: vedrai l’originale", ended: "L’evento è terminato" },
+    zh: { live: "直播中", waiting: "等待开始", connecting: "正在连接…", retrying: "无连接 · 正在重试",
+      off: "未连接", title: "实时翻译", help: "请输入屏幕上显示的 PIN 码。", enter: "进入",
+      first: "等待第一句话…", newer: "↓ 新句子", orig: "原文", badpin: "PIN 码错误",
+      wait: "尝试次数过多：请等几分钟", full: "房间已满", raw: "未翻译", many: "当前语言过多：您将看到原文", ended: "活动已结束" },
+    hi: { live: "लाइव", waiting: "शुरू होने की प्रतीक्षा", connecting: "कनेक्ट हो रहा है…", retrying: "कनेक्शन नहीं · फिर से कोशिश जारी",
+      off: "कनेक्ट नहीं है", title: "लाइव अनुवाद", help: "स्क्रीन पर दिख रहा PIN लिखें।", enter: "शामिल हों",
+      first: "पहले वाक्य की प्रतीक्षा…", newer: "↓ नए वाक्य", orig: "मूल पाठ", badpin: "गलत PIN",
+      wait: "बहुत अधिक प्रयास: कुछ मिनट प्रतीक्षा करें", full: "कमरा भर गया है", raw: "अनुवाद नहीं हुआ", many: "एक साथ बहुत सारी भाषाएँ: आपको मूल पाठ दिखेगा", ended: "कार्यक्रम समाप्त हो गया है" },
+    ar: { live: "مباشر", waiting: "في انتظار البدء", connecting: "جارٍ الاتصال…", retrying: "لا يوجد اتصال · تتم إعادة المحاولة",
+      off: "غير متصل", title: "ترجمة مباشرة", help: "أدخل رمز PIN الظاهر على الشاشة.", enter: "دخول",
+      first: "في انتظار الجملة الأولى…", newer: "↓ جمل جديدة", orig: "النص الأصلي", badpin: "رمز PIN غير صحيح",
+      wait: "محاولات كثيرة جدًا: انتظر بضع دقائق", full: "القاعة ممتلئة", raw: "غير مترجم", many: "لغات كثيرة في الوقت نفسه: سترى النص الأصلي", ended: "انتهى الحدث" },
+    bn: { live: "সরাসরি", waiting: "শুরু হওয়ার অপেক্ষায়", connecting: "সংযোগ হচ্ছে…", retrying: "সংযোগ নেই · আবার চেষ্টা চলছে",
+      off: "সংযুক্ত নয়", title: "সরাসরি অনুবাদ", help: "স্ক্রিনে দেখানো PIN লিখুন।", enter: "প্রবেশ করুন",
+      first: "প্রথম বাক্যের অপেক্ষায়…", newer: "↓ নতুন বাক্য", orig: "মূল পাঠ", badpin: "ভুল PIN",
+      wait: "অনেকবার চেষ্টা হয়েছে: কয়েক মিনিট অপেক্ষা করুন", full: "কক্ষ পূর্ণ", raw: "অনূদিত নয়", many: "একসঙ্গে অনেক ভাষা: আপনি মূল পাঠ দেখবেন", ended: "অনুষ্ঠান শেষ হয়েছে" },
+    id: { live: "Langsung", waiting: "Menunggu dimulai", connecting: "Menghubungkan…", retrying: "Tidak ada koneksi · mencoba lagi",
+      off: "Tidak terhubung", title: "Terjemahan langsung", help: "Masukkan PIN yang tampil di layar.", enter: "Masuk",
+      first: "Menunggu kalimat pertama…", newer: "↓ Kalimat baru", orig: "Asli", badpin: "PIN salah",
+      wait: "Terlalu banyak percobaan: tunggu beberapa menit", full: "Ruangan penuh", raw: "belum diterjemahkan", many: "Terlalu banyak bahasa sekaligus: Anda akan melihat teks asli", ended: "Acara telah selesai" },
+    ur: { live: "براہ راست", waiting: "شروع ہونے کا انتظار", connecting: "رابطہ ہو رہا ہے…", retrying: "رابطہ نہیں · دوبارہ کوشش جاری",
+      off: "رابطہ نہیں ہے", title: "براہ راست ترجمہ", help: "اسکرین پر نظر آنے والا PIN لکھیں۔", enter: "داخل ہوں",
+      first: "پہلے جملے کا انتظار…", newer: "↓ نئے جملے", orig: "اصل متن", badpin: "غلط PIN",
+      wait: "بہت زیادہ کوششیں: چند منٹ انتظار کریں", full: "کمرہ بھر گیا ہے", raw: "ترجمہ نہیں ہوا", many: "ایک ساتھ بہت سی زبانیں: آپ کو اصل متن نظر آئے گا", ended: "پروگرام ختم ہو گیا ہے" },
+    ru: { live: "В эфире", waiting: "Ожидание начала", connecting: "Подключение…", retrying: "Нет связи · повторяем попытку",
+      off: "Не подключено", title: "Перевод в прямом эфире", help: "Введите PIN-код, показанный на экране.", enter: "Войти",
+      first: "Ожидание первой фразы…", newer: "↓ Новые фразы", orig: "Оригинал", badpin: "Неверный PIN-код",
+      wait: "Слишком много попыток: подождите несколько минут", full: "Комната заполнена", raw: "без перевода", many: "Слишком много языков одновременно: вы увидите оригинал", ended: "Мероприятие завершено" },
+    ja: { live: "ライブ中", waiting: "開始を待っています", connecting: "接続中…", retrying: "接続なし・再試行中",
+      off: "未接続", title: "ライブ翻訳", help: "画面に表示されている PIN を入力してください。", enter: "参加する",
+      first: "最初の文を待っています…", newer: "↓ 新しい文", orig: "原文", badpin: "PIN が違います",
+      wait: "試行回数が多すぎます。数分お待ちください", full: "満員です", raw: "未翻訳", many: "同時に使われている言語が多すぎるため、原文を表示します", ended: "イベントは終了しました" },
+    mr: { live: "थेट", waiting: "सुरू होण्याची प्रतीक्षा", connecting: "जोडत आहे…", retrying: "कनेक्शन नाही · पुन्हा प्रयत्न सुरू",
+      off: "जोडलेले नाही", title: "थेट भाषांतर", help: "स्क्रीनवर दिसणारा PIN लिहा.", enter: "प्रवेश करा",
+      first: "पहिल्या वाक्याची प्रतीक्षा…", newer: "↓ नवीन वाक्ये", orig: "मूळ मजकूर", badpin: "चुकीचा PIN",
+      wait: "खूप प्रयत्न झाले: काही मिनिटे थांबा", full: "खोली भरली आहे", raw: "भाषांतर झाले नाही", many: "एकाच वेळी खूप भाषा: तुम्हाला मूळ मजकूर दिसेल", ended: "कार्यक्रम संपला आहे" },
+    vi: { live: "Trực tiếp", waiting: "Đang chờ bắt đầu", connecting: "Đang kết nối…", retrying: "Mất kết nối · đang thử lại",
+      off: "Chưa kết nối", title: "Dịch trực tiếp", help: "Nhập mã PIN hiển thị trên màn hình.", enter: "Vào",
+      first: "Đang chờ câu đầu tiên…", newer: "↓ Câu mới", orig: "Bản gốc", badpin: "Sai mã PIN",
+      wait: "Thử quá nhiều lần: hãy đợi vài phút", full: "Phòng đã đầy", raw: "chưa dịch", many: "Quá nhiều ngôn ngữ cùng lúc: bạn sẽ thấy bản gốc", ended: "Sự kiện đã kết thúc" },
+    tr: { live: "Canlı", waiting: "Başlaması bekleniyor", connecting: "Bağlanıyor…", retrying: "Bağlantı yok · yeniden deneniyor",
+      off: "Bağlı değil", title: "Canlı çeviri", help: "Ekranda görünen PIN kodunu girin.", enter: "Katıl",
+      first: "İlk cümle bekleniyor…", newer: "↓ Yeni cümleler", orig: "Orijinal", badpin: "PIN yanlış",
+      wait: "Çok fazla deneme: birkaç dakika bekleyin", full: "Oda dolu", raw: "çevrilmedi", many: "Aynı anda çok fazla dil var: orijinal metni göreceksiniz", ended: "Etkinlik sona erdi" },
+    uk: { live: "Наживо", waiting: "Очікування початку", connecting: "З’єднання…", retrying: "Немає зв’язку · повторна спроба",
+      off: "Не підключено", title: "Переклад наживо", help: "Введіть PIN-код, показаний на екрані.", enter: "Увійти",
+      first: "Очікування першої фрази…", newer: "↓ Нові фрази", orig: "Оригінал", badpin: "Неправильний PIN-код",
+      wait: "Забагато спроб: зачекайте кілька хвилин", full: "Кімната заповнена", raw: "без перекладу", many: "Забагато мов одночасно: ви бачитимете оригінал", ended: "Захід завершено" },
+    fa: { live: "زنده", waiting: "در انتظار شروع", connecting: "در حال اتصال…", retrying: "اتصال برقرار نیست · تلاش دوباره",
+      off: "متصل نیست", title: "ترجمهٔ زنده", help: "کد PIN نمایش‌داده‌شده روی صفحه را وارد کنید.", enter: "ورود",
+      first: "در انتظار اولین جمله…", newer: "↓ جمله‌های جدید", orig: "متن اصلی", badpin: "کد PIN نادرست است",
+      wait: "تلاش‌های بیش از حد: چند دقیقه صبر کنید", full: "اتاق پر است", raw: "ترجمه نشده", many: "زبان‌های هم‌زمان بیش از حد است: متن اصلی را می‌بینید", ended: "برنامه به پایان رسید" },
+    pl: { live: "Na żywo", waiting: "Oczekiwanie na rozpoczęcie", connecting: "Łączenie…", retrying: "Brak połączenia · ponawianie",
+      off: "Nie połączono", title: "Tłumaczenie na żywo", help: "Wpisz PIN widoczny na ekranie.", enter: "Wejdź",
+      first: "Oczekiwanie na pierwsze zdanie…", newer: "↓ Nowe zdania", orig: "Oryginał", badpin: "Błędny PIN",
+      wait: "Zbyt wiele prób: poczekaj kilka minut", full: "Pokój jest pełny", raw: "nieprzetłumaczone", many: "Zbyt wiele języków naraz: zobaczysz oryginał", ended: "Wydarzenie się zakończyło" }
   };
   const t = (k) => (UI[lang] || UI.en)[k];
   let lastState = "";
   const $ = (id) => document.getElementById(id);
   const el = { dot: $("dot"), status: $("statusText"), lang: $("lang"), main: $("main"), lines: $("lines"),
     empty: $("empty"), newer: $("newer"), join: $("join"), pin: $("pin"), joinBtn: $("joinBtn"),
-    joinMsg: $("joinMsg"), smaller: $("smaller"), bigger: $("bigger"), origBtn: $("origBtn") };
+    joinMsg: $("joinMsg"), smaller: $("smaller"), bigger: $("bigger"), origBtn: $("origBtn"), notice: $("notice") };
 
   // Almacenamiento del móvil: puede no existir (modo privado); nunca debe romper la página
   const store = {
@@ -154,6 +224,13 @@
     document.title = t("title");
     if (lastState) state(lastState);
   }
+  function showNotice(on) { el.notice.hidden = !on; el.notice.textContent = on ? t("many") : ""; }
+  // «Terminar evento»: no queda nada en este móvil; para otro evento hará falta su PIN
+  function ended() {
+    token = ""; pin = ""; epoch = ""; joined = false;
+    store.del("token"); store.del("epoch");
+    clearLines(); showNotice(false); showJoin(t("ended"));
+  }
   function setStatus(kind, text) { el.dot.className = "dot " + kind; el.status.textContent = text; }
 
   // --- lista de frases ---
@@ -172,26 +249,31 @@
       const txt = document.createElement("span");
       const o = document.createElement("span");
       o.className = "orig";
+      const mark = document.createElement("small");  // «sin traducir», cuando se ve el original
+      mark.className = "mark";
       txt.dir = "auto"; o.dir = "auto";              // el original alemán no se invierte en árabe
-      p.append(txt, o);
+      p.append(txt, mark, o);
       // en orden por número de frase (una reconexión puede traer frases antiguas)
       const after = [...lines.keys()].filter((s) => s > m.seq).sort((a, b) => a - b)[0];
       el.lines.insertBefore(p, after !== undefined ? lines.get(after).el : null);
-      item = { el: p, text: txt, orig: o, pending: true };
+      item = { el: p, text: txt, mark, orig: o, pending: true };
       lines.set(m.seq, item);
       el.empty.style.display = "none";
       while (lines.size > 400) { const first = Math.min(...lines.keys()); lines.get(first).el.remove(); lines.delete(first); }
     }
-    item.pending = Boolean(m.pending);
-    item.el.classList.toggle("pending", item.pending);
-    item.text.textContent = item.pending ? "…" : m.text;
+    item.pending = Boolean(m.pending) || Boolean(m.failed);   // si falta la traducción, se pide al volver
+    item.el.classList.toggle("failed", Boolean(m.failed));
+    item.el.classList.toggle("pending", Boolean(m.pending));
+    item.text.textContent = m.pending ? "…" : m.text;
+    item.mark.textContent = m.failed ? t("raw") : "";
     item.orig.textContent = m.orig && m.orig !== m.text ? m.orig : "";
     if (follow) scrollDown(); else el.newer.style.display = "block";
   }
   // Hasta qué frase está todo recibido (para pedir solo lo que falte al reconectar)
   function since() {
-    let best = 0;
-    for (const s of [...lines.keys()].sort((a, b) => a - b)) { if (lines.get(s).pending) break; best = s; }
+    const all = [...lines.keys()].sort((a, b) => a - b), recent = all.slice(-30);
+    let best = all.length > 30 ? all[all.length - 31] : 0;
+    for (const s of recent) { if (lines.get(s).pending) break; best = s; }
     return best;
   }
 
@@ -217,6 +299,7 @@
         showJoin(t(m.error === "pin" ? "badpin" : "wait"));
         return;
       }
+      if (m.state === "ended") { ended(); return; }
       if (!r.ok) throw new Error(m.error || r.status);
       retry = 0;
       if (m.nosala) { hideJoin(); state("waiting"); schedule(3000); return; }

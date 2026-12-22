@@ -10,6 +10,12 @@
  *        {"device","lang","rev","epoch","pin"|"token"}
  *        → {"epoch","src","state","rev","reset","lines":[{"seq","text","orig","pending"}],"token"}
  *
+ * «Terminar evento» en el Mac manda {"end":true}: aquí se borran las frases y los oyentes.
+ * Sin noticias del Mac durante 6 horas, las frases también se borran solas.
+ *
+ * Los datos se guardan en archivos .php que empiezan por «exit»: aunque el servidor web no lea
+ * los .htaccess (Nginx), quien pida uno desde fuera recibe una página vacía.
+ *
  * El Mac sigue haciendo todo el trabajo (Whisper y traducción). Aquí no hay modelos.
  */
 declare(strict_types=1);
@@ -20,6 +26,9 @@ const LISTENER_TTL = 30;      // segundos sin preguntar → el móvil ya no cuen
 const LIVE_TTL = 20;          // segundos sin noticias del Mac → «esperando»
 const TOKEN_HOURS = 6;
 const PIN_TRIES = 8;          // intentos fallidos por dirección cada 5 minutos
+const PIN_TRIES_TOTAL = 200;  // y entre todas las direcciones
+const KEEP_HOURS = 6;         // sin noticias del Mac tanto tiempo: se borran las frases
+const GUARD = "<?php http_response_code(404); exit; ?>\n";
 const MAX_BODY = 1048576;
 
 header('Content-Type: application/json; charset=utf-8');
@@ -54,6 +63,13 @@ if (!is_array($body)) {
     out(400, ['error' => 'bad']);
 }
 
+// Hasta diciembre de 2026 los datos eran .json, que Nginx puede servir a cualquiera: se borran
+foreach (['lineas', 'oyentes', 'intentos'] as $old) {
+    if (is_file("$DATA/$old.json")) {
+        @unlink("$DATA/$old.json");
+    }
+}
+
 /** Lee y, si $fn devuelve algo, reescribe un JSON con bloqueo (varios móviles a la vez). */
 function locked(string $path, callable $fn, bool $write = true) {
     $dir = dirname($path);
@@ -65,7 +81,10 @@ function locked(string $path, callable $fn, bool $write = true) {
         out(500, ['error' => 'storage']);
     }
     flock($f, $write ? LOCK_EX : LOCK_SH);
-    $txt = stream_get_contents($f);
+    $txt = (string)stream_get_contents($f);
+    if (strncmp($txt, GUARD, strlen(GUARD)) === 0) {
+        $txt = substr($txt, strlen(GUARD));
+    }
     $data = $txt ? json_decode($txt, true) : null;
     if (!is_array($data)) {
         $data = [];
@@ -74,7 +93,7 @@ function locked(string $path, callable $fn, bool $write = true) {
     if ($write && $new !== null) {
         ftruncate($f, 0);
         rewind($f);
-        fwrite($f, json_encode($new, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        fwrite($f, GUARD . json_encode($new, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG));
         fflush($f);
     }
     flock($f, LOCK_UN);
@@ -85,7 +104,11 @@ function locked(string $path, callable $fn, bool $write = true) {
 // Con la clave: aunque alguien leyera los datos, no podría probar los 10 000 PIN posibles
 function pin_hash(string $pin): string { return hash_hmac('sha256', 'pin:' . $pin, PUENTE_CLAVE); }
 
-function pin_tag(string $pinHash): string { return substr($pinHash, 0, 8); }
+// Ligado también al evento: al terminarlo, los pases viejos dejan de valer aunque el PIN sea fijo
+function pin_tag(string $pinHash): string {
+    global $EPOCH;
+    return substr(hash_hmac('sha256', "pase:$pinHash:$EPOCH", PUENTE_CLAVE), 0, 8);
+}
 
 function make_token(string $pinHash): string {
     $body = (time() + TOKEN_HOURS * 3600) . '.' . pin_tag($pinHash);
@@ -105,6 +128,7 @@ function token_ok(string $token, string $pinHash): bool {
 function valid_lang($l): bool { return is_string($l) && preg_match('/^[a-z]{2,3}$/', $l) === 1; }
 
 $action = $_GET['a'] ?? '';
+$EPOCH = '';
 
 // ---------------------------------------------------------------- el Mac publica
 if ($action === 'push') {
@@ -117,9 +141,14 @@ if ($action === 'push') {
     if (!preg_match('/^[A-Za-z0-9]{4,40}$/', $epoch) || !valid_lang($src)) {
         out(400, ['error' => 'bad']);
     }
-    locked("$DATA/lineas.json", function (array $st) use ($body, $epoch, $src) {
+    if (!empty($body['end'])) {                          // «Terminar evento»: no queda nada
+        locked("$DATA/lineas.php", fn(array $st) => [['ended' => (string)($st['epoch'] ?? '')], null]);
+        locked("$DATA/oyentes.php", fn(array $d) => [[], null]);
+    }
+    locked("$DATA/lineas.php", function (array $st) use ($body, $epoch, $src) {
         if (($st['epoch'] ?? '') !== $epoch) {           // arranque nuevo del Mac: sala nueva
-            $st = ['epoch' => $epoch, 'rev' => 0, 'lines' => []];
+            $st = ['epoch' => $epoch, 'rev' => 0, 'lines' => [],
+                   'ended' => (string)($st['ended'] ?? '')];
         }
         $st['src'] = $src;
         $st['live'] = !empty($body['live']);
@@ -141,6 +170,7 @@ if ($action === 'push') {
                     $tr[$k] = mb_substr($v, 0, 2000);
                 }
             }
+            $fail = array_values(array_filter((array)($ln['fail'] ?? []), fn($l) => $l === '*' || valid_lang($l)));
             $st['rev']++;
             $seq = $ln['seq'];
             if (isset($byseq[$seq])) {
@@ -149,11 +179,12 @@ if ($action === 'push') {
                 if (isset($ln['text']) && is_string($ln['text'])) {
                     $old['text'] = mb_substr($ln['text'], 0, 2000);
                 }
+                $old['fail'] = $fail;
                 $old['rev'] = $st['rev'];
                 unset($old);
             } else {
                 $st['lines'][] = ['seq' => $seq, 'text' => mb_substr((string)($ln['text'] ?? ''), 0, 2000),
-                                  'tr' => (object)$tr, 'rev' => $st['rev']];
+                                  'tr' => (object)$tr, 'fail' => $fail, 'rev' => $st['rev']];
                 $byseq[$seq] = count($st['lines']) - 1;
             }
         }
@@ -166,7 +197,7 @@ if ($action === 'push') {
         return [$st, null];
     });
     $now = time();
-    $who = locked("$DATA/oyentes.json", fn(array $d) => [null, $d], false);
+    $who = locked("$DATA/oyentes.php", fn(array $d) => [null, $d], false);
     $langs = [];
     $n = 0;
     foreach ($who as $dev => $info) {
@@ -186,14 +217,26 @@ if ($action === 'poll') {
     if (!preg_match('/^[A-Za-z0-9_-]{8,64}$/', $device) || !valid_lang($lang)) {
         out(400, ['error' => 'bad']);
     }
-    $st = locked("$DATA/lineas.json", fn(array $d) => [null, $d], false);
+    $st = locked("$DATA/lineas.php", fn(array $d) => [null, $d], false);
+    if (isset($st['seen']) && time() - (int)$st['seen'] > KEEP_HOURS * 3600) {
+        $st = locked("$DATA/lineas.php", function (array $d) {     // evento olvidado: fuera las frases
+            $old = isset($d['seen']) && time() - (int)$d['seen'] > KEEP_HOURS * 3600;
+            $new = $old ? ['ended' => (string)($d['epoch'] ?? '')] : $d;
+            return [$new, $new];
+        });
+    }
+    $EPOCH = (string)($st['epoch'] ?? '');
+    $mine = (string)($body['epoch'] ?? '');
+    if ($mine !== '' && $mine !== $EPOCH && $mine === ($st['ended'] ?? '')) {
+        out(200, ['state' => 'ended', 'lines' => []]);
+    }
     $pinHash = (string)($st['pin_hash'] ?? '');
     $ip = $_SERVER['REMOTE_ADDR'] ?? '?';
     $token = (string)($body['token'] ?? '');
     $authed = $token !== '' && token_ok($token, $pinHash);
     if (!$authed) {
         $pin = trim((string)($body['pin'] ?? ''));
-        $verdict = locked("$DATA/intentos.json", function (array $fails) use ($ip, $pin, $pinHash) {
+        $verdict = locked("$DATA/intentos.php", function (array $fails) use ($ip, $pin, $pinHash) {
             $now = time();
             foreach ($fails as $k => $times) {           // limpieza: solo los últimos 5 minutos
                 $fails[$k] = array_values(array_filter((array)$times, fn($t) => $now - (int)$t < 300));
@@ -202,7 +245,7 @@ if ($action === 'poll') {
                 }
             }
             $mine = $fails[$ip] ?? [];
-            if (count($mine) >= PIN_TRIES) {
+            if (count($mine) >= PIN_TRIES || array_sum(array_map('count', $fails)) >= PIN_TRIES_TOTAL) {
                 return [$fails, 'wait'];
             }
             if ($pinHash !== '' && $pin !== '' && hash_equals($pinHash, pin_hash($pin))) {
@@ -228,7 +271,7 @@ if ($action === 'poll') {
     }
 
     $now = time();
-    locked("$DATA/oyentes.json", function (array $who) use ($device, $lang, $now) {
+    locked("$DATA/oyentes.php", function (array $who) use ($device, $lang, $now) {
         $who[$device] = [$lang, $now];
         foreach ($who as $d => $info) {
             if (!is_array($info) || $now - (int)($info[1] ?? 0) > LISTENER_TTL) {
@@ -251,7 +294,11 @@ if ($action === 'poll') {
     foreach ($send as $ln) {
         $tr = (array)($ln['tr'] ?? []);
         $text = $lang === $src ? $ln['text'] : ($tr[$lang] ?? null);
-        $outLines[] = ['seq' => $ln['seq'], 'text' => $text ?? '', 'orig' => $ln['text'], 'pending' => $text === null];
+        // Sin traducción posible: el original, marcado. Nunca «…» para siempre.
+        $fail = (array)($ln['fail'] ?? []);
+        $failed = $text === null && (in_array('*', $fail, true) || in_array($lang, $fail, true));
+        $outLines[] = ['seq' => $ln['seq'], 'text' => $failed ? $ln['text'] : ($text ?? ''), 'orig' => $ln['text'],
+                       'pending' => $text === null && !$failed, 'failed' => $failed];
     }
     $live = !empty($st['live']) && ($now - (int)($st['seen'] ?? 0)) <= LIVE_TTL;
     out(200, ['epoch' => $epoch, 'src' => $src, 'state' => $live ? 'live' : 'waiting',

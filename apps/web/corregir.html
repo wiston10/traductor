@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Corregir transcripciones</title>
+<link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#f2f2f2; --muted:#8a8f98;
     --accent:#4ea1ff; --ok:#3ddc84; --warn:#ffb020; --err:#ff5c5c; }
@@ -46,7 +47,10 @@
   .btn-ok { background: var(--ok); border-color: var(--ok); color: #000; font-weight: 700; }
   .btn-save { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 700; }
   .btn-del { border-color: var(--err); color: var(--err); }
-  kbd { font-size: 11px; background: #2a2f3a; border-radius: 4px; padding: 1px 5px; color: var(--muted); }
+  kbd { font-size: 12px; background: #11141a; border: 1px solid #4a5164; border-radius: 4px; padding: 1px 5px; color: #f2f2f2; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); vertical-align: middle; }
+  #delSess.sure { background: var(--err); color: #000; }
   .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
   #list { flex: 1; overflow-y: auto; padding: 6px 0; }
   .item { display: flex; gap: 10px; padding: 7px 18px; cursor: pointer; font-size: 15px; align-items: baseline; }
@@ -56,6 +60,16 @@
   .item .num { color: var(--muted); font-size: 12px; width: 96px; flex: 0 0 auto; white-space: nowrap; }
   .item.discarded .tx { color: var(--muted); text-decoration: line-through; }
   .item.pending .tx { color: #c9ccd2; }
+  @media (max-width: 800px) {
+    html, body { height: auto; }
+    #layout, #editor { flex-direction: column; }
+    #sessions { width: auto; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    #list { max-height: 50vh; }
+    .item { padding: 12px 14px; flex-wrap: wrap; }
+    #current { padding: 14px; }
+    kbd { display: none; }
+    header .total { margin-left: 0; flex-basis: 100%; }
+  }
   #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #2a2f3a;
     padding: 8px 16px; border-radius: 8px; font-size: 14px; display: none; }
   #toast.show { display: block; }
@@ -69,7 +83,7 @@
   <span class="total" id="total"></span>
 </header>
 <div id="layout">
-  <nav id="sessions"></nav>
+  <nav id="sessions" aria-label="Sesiones guardadas"></nav>
   <main>
     <div id="empty">
       <p><b>Todavía no hay frases guardadas.</b></p>
@@ -78,40 +92,42 @@
     </div>
     <div id="editor">
       <div id="sessbar">
-        <span>Uso:</span>
+        <label for="purpose">Uso:</label>
         <select id="purpose" title="Las sesiones de prueba no se usan para entrenar: sirven para medir el acierto">
           <option value="train">Entrenamiento</option>
           <option value="test">Prueba (para medir)</option>
         </select>
-        <input type="text" id="note" placeholder="Nota: fecha, predicador, dialecto… (p. ej. «29.11 · Pastor Müller · bernés»)">
+        <input type="text" id="note" aria-label="Nota de la sesión" placeholder="Nota: fecha, predicador, dialecto… (p. ej. «29.11 · Pastor Müller · bernés»)">
         <label><input type="checkbox" id="onlyPending" checked> Ir solo a pendientes</label>
+        <button class="btn-del" id="delSess" title="Borra del disco el audio y el texto de esta sesión">Borrar sesión</button>
       </div>
       <div id="current">
         <div class="row">
           <button id="play" title="Repetir audio (Alt+R)">▶ Escuchar <kbd>Alt+R</kbd></button>
-          <select id="speed" title="Velocidad del audio">
+          <select id="speed" aria-label="Velocidad del audio" title="Velocidad del audio">
             <option value="0.75">0,75×</option><option value="0.9">0,9×</option>
             <option value="1" selected>1×</option><option value="1.25">1,25×</option>
           </select>
           <span id="pos" class="hint"></span>
         </div>
         <div class="auto">Whisper escribió: <b id="auto"></b></div>
-        <textarea id="text" spellcheck="false" lang="de"></textarea>
+        <textarea id="text" spellcheck="false" lang="de" aria-label="Texto corregido, en alemán estándar"></textarea>
         <div class="row" style="margin-top:10px">
           <button class="btn-ok" id="okBtn">✓ Correcto / Guardar y siguiente <kbd>Enter</kbd></button>
           <button class="btn-del" id="delBtn" title="Música, ruido, no se entiende, otro idioma">✕ Descartar <kbd>Alt+D</kbd></button>
-          <button id="prevBtn" title="Frase anterior">↑ <kbd>Alt+↑</kbd></button>
-          <button id="nextBtn" title="Frase siguiente sin guardar">↓ <kbd>Alt+↓</kbd></button>
+          <button id="undoBtn" title="Deshacer la última decisión (guardar o descartar)" disabled>↶ Deshacer <kbd>Alt+Z</kbd></button>
+          <button id="prevBtn" title="Frase anterior" aria-label="Frase anterior">↑ <kbd>Alt+↑</kbd></button>
+          <button id="nextBtn" title="Frase siguiente sin guardar" aria-label="Frase siguiente sin guardar">↓ <kbd>Alt+↓</kbd></button>
         </div>
         <p class="hint">Escribe en <b>alemán estándar</b> lo que se dice (no el dialecto), con mayúsculas y puntuación normales.
           Nombres bíblicos en su forma alemana (Johannes, Jesaja). Si una palabra no se entiende, descarta la frase:
           es mejor menos datos que datos falsos. <kbd>Shift+Enter</kbd> = salto de línea.</p>
       </div>
-      <div id="list"></div>
+      <div id="list" role="listbox" tabindex="0" aria-label="Frases de la sesión: flechas para moverte, Enter para corregir"></div>
     </div>
   </main>
 </div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <audio id="audio" preload="auto"></audio>
 
 <script>
@@ -121,9 +137,10 @@
   const el = { sessions: $("sessions"), total: $("total"), empty: $("empty"), editor: $("editor"),
     purpose: $("purpose"), note: $("note"), onlyPending: $("onlyPending"), play: $("play"), speed: $("speed"),
     pos: $("pos"), auto: $("auto"), text: $("text"), okBtn: $("okBtn"), delBtn: $("delBtn"),
-    prevBtn: $("prevBtn"), nextBtn: $("nextBtn"), list: $("list"), toast: $("toast"), audio: $("audio") };
+    undoBtn: $("undoBtn"), delSess: $("delSess"), prevBtn: $("prevBtn"), nextBtn: $("nextBtn"), list: $("list"), toast: $("toast"), audio: $("audio") };
   const ICON = { pending: "○", ok: "✓", corrected: "✎", discarded: "✕" };
   let sessions = [], session = null, idx = 0;
+  const undo = [];                     // últimas decisiones: {sid, seg, text, status} como estaban antes
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   function toast(msg, err) {
@@ -147,11 +164,11 @@
     el.sessions.innerHTML = sessions.map((s) => {
       const pct = s.segments ? Math.round(((s.done + s.discarded) / s.segments) * 100) : 0;
       const [d, t] = s.id.split("_");
-      return `<div class="sess${session && session.id === s.id ? " active" : ""}" data-id="${s.id}">
+      return `<div class="sess${session && session.id === s.id ? " active" : ""}" data-id="${s.id}" role="button" tabindex="0">
         <div class="name">${esc(d.split("-").reverse().join("."))} ${t.slice(0, 2)}:${t.slice(2, 4)}
           <span class="tag ${s.purpose}">${s.purpose === "test" ? "prueba" : "entren."}</span></div>
         <div class="meta">${esc(s.note || "sin nota")}</div>
-        <div class="meta">${s.done} ✓ · ${s.pending} pendientes · ${s.discarded} ✕ · ${s.minutes_total} min</div>
+        <div class="meta">${s.done} ✓ · ${s.pending} pendientes · ${s.discarded} ✕ · ${s.minutes_total} min · ${s.age_days === 0 ? "hoy" : `hace ${s.age_days} ${s.age_days === 1 ? "día" : "días"}`}</div>
         <div class="bar"><div style="width:${pct}%"></div></div></div>`;
     }).join("");
     const has = sessions.length > 0;
@@ -163,9 +180,35 @@
   el.sessions.addEventListener("click", (e) => {
     const d = e.target.closest(".sess"); if (d) openSession(d.dataset.id);
   });
+  el.sessions.addEventListener("keydown", (e) => {
+    const d = e.target.closest(".sess");
+    if (d && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSession(d.dataset.id); }
+  });
+
+  // Borrar sesión: dos pulsaciones. Borra audio y texto del disco y no se puede deshacer
+  let sure = null;
+  const calm = () => { clearTimeout(sure); sure = null; el.delSess.classList.remove("sure"); el.delSess.textContent = "Borrar sesión"; };
+  el.delSess.addEventListener("click", async () => {
+    if (!sure) {
+      el.delSess.classList.add("sure");
+      el.delSess.textContent = `Pulsa otra vez: se borran ${session.items.length} frases y su audio`;
+      sure = setTimeout(calm, 6000);
+      return;
+    }
+    calm();
+    const id = session.id;
+    try {
+      el.audio.removeAttribute("src"); el.audio.load();
+      await api(`/api/sessions/${id}/delete`, {});
+      session = null; undo.length = 0; el.undoBtn.disabled = true;
+      toast("Sesión borrada");
+      await loadSessions();
+    } catch (e) { toast("No se pudo borrar: " + e.message, true); }
+  });
 
   async function openSession(id) {
     const same = session && session.id === id;
+    if (!same) calm();
     session = await api(`/api/sessions/${id}`);
     el.purpose.value = session.purpose;
     // No pisar la nota si la estás escribiendo
@@ -192,14 +235,22 @@
   // ---------- frase actual ----------
   function renderList() {
     el.list.innerHTML = session.items.map((s, i) =>
-      `<div class="item ${s.status}${i === idx ? " active" : ""}" data-i="${i}">
+      `<div class="item ${s.status}${i === idx ? " active" : ""}" data-i="${i}" id="f${i}" role="option" aria-selected="${i === idx}">
         <span class="st">${ICON[s.status]}</span><span class="num">${s.id} · ${s.duration.toFixed(1)}s</span>
         <span class="tx">${esc(s.text)}</span></div>`).join("");
+    el.list.setAttribute("aria-activedescendant", `f${idx}`);
     const a = el.list.querySelector(".item.active"); if (a) a.scrollIntoView({ block: "nearest" });
   }
   el.list.addEventListener("click", (e) => { const d = e.target.closest(".item"); if (d) select(+d.dataset.i); });
 
-  function select(i) {
+  el.list.addEventListener("keydown", (e) => {
+    if (e.altKey) return;
+    const to = { ArrowUp: idx - 1, ArrowDown: idx + 1, Home: 0, End: session ? session.items.length - 1 : 0 }[e.key];
+    if (to !== undefined) { e.preventDefault(); select(to, true); }
+    else if (e.key === "Enter") { e.preventDefault(); el.text.focus(); }
+  });
+
+  function select(i, fromList = false) {
     if (!session || !session.items.length) return;
     idx = Math.max(0, Math.min(session.items.length - 1, i));
     const s = session.items[idx];
@@ -209,6 +260,7 @@
     renderPos();
     renderList();
     play();
+    if (fromList) return;                // moviéndose por la lista: el foco se queda en ella
     el.text.focus();
     el.text.setSelectionRange(el.text.value.length, el.text.value.length);
   }
@@ -239,6 +291,9 @@
     const finalStatus = status === "discarded" ? "discarded" : (text === s.auto_text.trim() ? "ok" : "corrected");
     try {
       const rec = await api(`/api/sessions/${session.id}/segments/${s.id}`, { text, status: finalStatus });
+      undo.push({ sid: session.id, seg: s.id, text: s.text, status: s.status });
+      if (undo.length > 50) undo.shift();
+      el.undoBtn.disabled = false;
       session.items[idx] = rec;
       toast(ICON[finalStatus] + " guardado");
     } catch (e) { toast("No se pudo guardar: " + e.message, true); return; }
@@ -247,6 +302,20 @@
     select(n);
     if (n % 10 === 0) loadSessions(session.id);   // refrescar progreso de vez en cuando
   }
+  async function undoLast() {
+    const u = undo.pop();
+    if (!u) return;
+    try {
+      const rec = await api(`/api/sessions/${u.sid}/segments/${u.seg}`, { text: u.text, status: u.status });
+      if (session.id !== u.sid) await openSession(u.sid);
+      const i = session.items.findIndex((s) => s.id === u.seg);
+      session.items[i] = rec;
+      select(i);
+      toast("Deshecho");
+    } catch (e) { undo.push(u); toast("No se pudo deshacer: " + e.message, true); }
+    el.undoBtn.disabled = !undo.length;
+  }
+  el.undoBtn.addEventListener("click", undoLast);
   el.okBtn.addEventListener("click", () => save("auto"));
   el.delBtn.addEventListener("click", () => save("discarded"));
   el.play.addEventListener("click", play);
@@ -258,6 +327,7 @@
     if (e.key === "Enter" && !e.shiftKey && document.activeElement === el.text) { e.preventDefault(); save("auto"); }
     else if (e.altKey && (e.key === "r" || e.key === "R" || e.code === "KeyR")) { e.preventDefault(); play(); }
     else if (e.altKey && (e.key === "d" || e.key === "D" || e.code === "KeyD")) { e.preventDefault(); save("discarded"); }
+    else if (e.altKey && e.code === "KeyZ") { e.preventDefault(); undoLast(); }
     else if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); select(idx - 1); }
     else if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); select(idx + 1); }
   });

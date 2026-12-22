@@ -133,6 +133,8 @@ class IdeaClient:
         self.input_mode = input_mode if input_mode in INPUT_MODES else "literal"
         self.base = base
         self.timeout = timeout
+        self.failures = 0                   # seguidos; tras 3 se deja de preguntar un minuto
+        self.paused_until = 0.0
         self.lock = asyncio.Lock()          # una petición a la vez: no competir con Whisper
         self._session = None          # aiohttp.ClientSession (se importa al usarlo)
 

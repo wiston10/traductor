@@ -5,6 +5,7 @@ on:
   push:
   pull_request:
 
+# Las acciones van fijadas a una versión exacta (no a una etiqueta que su autor puede mover)
 permissions:
   contents: read
 
@@ -13,13 +14,17 @@ jobs:
     name: Pruebas (servidor + páginas)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: "22"
       - name: Sintaxis de las páginas
         run: node tools/check_web.mjs
-      - uses: actions/setup-python@v5
+      - name: Pruebas de las páginas (glosario y reconexión)
+        run: node --test tools/*.test.mjs
+      - name: Sintaxis del puente PHP
+        run: php -l apps/puente/api.php
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.13"
       - name: Dependencias mínimas
@@ -32,15 +37,15 @@ jobs:
         working-directory: apps/whisper-server
         run: |
           pip install pip-audit
-          pip-audit --no-deps --disable-pip -r requirements.txt -r requirements-test.txt
+          pip-audit --no-deps --disable-pip -r requirements-lock.txt -r requirements-test.txt
 
   secretos:
     name: Escaneo de secretos
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7  # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
