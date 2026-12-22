@@ -7,6 +7,8 @@
   python3 bench_mt.py --beams 1       # búsqueda más rápida
   python3 bench_mt.py --device mps    # tarjeta gráfica (experimental)
   python3 bench_mt.py --src es        # prédica en español (traduce al resto)
+  python3 bench_mt.py --ollama        # NLLB solo frente a NLLB + Ollama (TranslateGemma) en es,en
+  python3 bench_mt.py --ollama --llm-langs es,en,fr --llm-model translategemma:12b
 
 Objetivo del paso 4: con todos los idiomas, menos de 2 s por frase.
 Muestra también algunas traducciones para que alguien que hable el idioma las revise.
@@ -117,6 +119,69 @@ def comparar(args, motor: str) -> None:
               "prueba que Whisper no se vuelve más lento (report.py).")
 
 
+def ollama(args) -> None:
+    """¿Cuánto añade Ollama y cómo cambian las traducciones de los idiomas principales?"""
+    frases = FRASES[args.src]
+    todos = [c for c in T.LANGUAGES if c != args.src]
+    langs = [c for c in T.parse_langs(args.llm_langs) if c in todos]
+    if not langs:
+        raise SystemExit(f"--llm-langs no tiene idiomas de destino válidos para --src {args.src}")
+    llm = T.OllamaTranslator(args.llm_model, timeout=args.llm_timeout)
+    ok, msg = llm.status()
+    if not ok:
+        raise SystemExit(msg)
+    nllb = T.load_backend("ct2", beams=args.beams, threads=args.threads, device=args.device)
+    print(f"Ollama: {args.llm_model} para {','.join(langs)} · NLLB ({nllb.name}) para el resto · "
+          f"{len(frases)} frases · {len(todos)} idiomas\n")
+
+    print("Cargando el modelo en Ollama (la primera vez tarda)...")
+    t0 = time.monotonic()
+    try:
+        llm.translate(frases[0], args.src, langs[0], timeout=120)
+    except Exception as exc:  # noqa: BLE001
+        raise SystemExit(f"Ollama no tradujo la frase de prueba: {exc}")
+    print(f"  listo en {time.monotonic() - t0:.1f} s\n")
+
+    # Solo Ollama, idioma por idioma: su velocidad pura
+    print(f"{'idioma':>7} | {'Ollama media':>12} | {'peor':>6}")
+    print("-" * 33)
+    puro: dict[str, list[str]] = {}
+    for c in langs:
+        tiempos = []
+        for f in frases:
+            t1 = time.monotonic()
+            try:
+                puro.setdefault(c, []).append(llm.translate(f, args.src, c, timeout=60))
+            except Exception as exc:  # noqa: BLE001
+                puro.setdefault(c, []).append(f"(falló: {exc})")
+            tiempos.append(time.monotonic() - t1)
+        print(f"{c:>7} | {statistics.mean(tiempos):>10.2f} s | {max(tiempos):>4.2f} s")
+
+    # La combinación real: NLLB para todos menos esos, Ollama a la vez para esos
+    base = T.TranslationService(nllb)
+    hib_backend = T.HybridBackend(nllb, llm, langs, timeout=args.llm_timeout)
+    hib = T.TranslationService(hib_backend)
+    m1, p1, s1 = medir(base, frases, args.src, todos)
+    m2, p2, s2 = medir(hib, frases, args.src, todos)
+    print(f"\n{'motor':>22} | {'media':>7} | {'peor':>6} | resultado")
+    print("-" * 52)
+    for nombre, m, p in (("solo NLLB", m1, p1), ("NLLB + Ollama", m2, p2)):
+        print(f"{nombre:>22} | {m:>5.2f} s | {p:>4.2f} s | {'CUMPLE' if m < OBJETIVO else 'no'}")
+    if hib_backend.total_failures:
+        print(f"Ollama no llegó a tiempo ({args.llm_timeout:g} s) en {hib_backend.total_failures} "
+              f"traducciones: las hizo NLLB. Sube --llm-timeout o usa un modelo más pequeño.")
+
+    print("\nComparación (para que alguien que hable el idioma elija la mejor):")
+    for i, f in enumerate(frases):
+        print(f"  {args.src}: {f}")
+        for c in langs:
+            print(f"    {c} NLLB:   {s1[i].get(c)}")
+            print(f"    {c} Ollama: {puro[c][i]}")
+    print(f"\nPara usarlo en directo:  npm start -- --llm-langs {','.join(langs)}"
+          + (f" --llm-model {args.llm_model}" if args.llm_model != "translategemma" else ""))
+    print("Ojo: Ollama usa la tarjeta gráfica, como Whisper. Comprobar en un culto de prueba (report.py).")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--motor", choices=("ct2", "transformers", "fake"), default="ct2")
@@ -125,11 +190,19 @@ def main() -> None:
     ap.add_argument("--device", choices=("cpu", "mps"), default="cpu")
     ap.add_argument("--comparar", action="store_true", help="Probar varias combinaciones y recomendar una")
     ap.add_argument("--src", default="de", choices=sorted(FRASES))
+    ap.add_argument("--ollama", action="store_true",
+                    help="Comparar solo NLLB con NLLB + Ollama (TranslateGemma) para --llm-langs")
+    ap.add_argument("--llm-langs", default="es,en", help="Idiomas que traduce Ollama (con --ollama)")
+    ap.add_argument("--llm-model", default="translategemma", help="Modelo de Ollama (con --ollama)")
+    ap.add_argument("--llm-timeout", type=float, default=4.0, help="Segundos antes de pasar a NLLB")
     ap.add_argument("--muestra", default="es,en,zh", help="Idiomas cuyas traducciones se muestran")
     args = ap.parse_args()
 
     if args.comparar:
         comparar(args, args.motor)
+        return
+    if args.ollama:
+        ollama(args)
         return
 
     t0 = time.monotonic()

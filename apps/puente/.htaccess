@@ -1,0 +1,5 @@
+# Nadie puede descargar la configuración ni los datos
+<FilesMatch "^(config\.php|config\.ejemplo\.php|LEEME\.md)$">
+  Require all denied
+</FilesMatch>
+Options -Indexes

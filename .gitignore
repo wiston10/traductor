@@ -84,3 +84,8 @@ Thumbs.db
 # --- Sugerencias generadas (se revisan a mano antes de usarlas) ---
 /apps/whisper-server/vocab/dialecto-sugerencias.json
 /apps/whisper-server/.secret-sala
+
+# --- Puente en el hosting: clave y datos (nunca a git) ---
+/apps/whisper-server/.clave-puente
+/apps/puente/config.php
+/apps/puente/datos/*.json

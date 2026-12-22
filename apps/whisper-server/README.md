@@ -108,6 +108,29 @@ traduce Chrome como antes. Solo se traducen los idiomas que alguien pide.
 Antes de traducir se aplica el glosario bíblico (hoy solo hacia el español) y las frases fijas
 («Amen.», «Halleluja!») en los idiomas con forma revisada.
 
+### Sala por internet: puente en tu hosting
+
+Con `--puente https://tu-web/traductor/api.php` los móviles entran por el hosting y el Mac
+solo envía el texto (no queda abierto a internet). Instalación en `apps/puente/LEEME.md`.
+
+### Opcional: Ollama (TranslateGemma) para los idiomas principales
+
+TranslateGemma (Google, enero de 2026, 55 idiomas) es un modelo de lenguaje entrenado para traducir.
+Suele sonar más natural que NLLB, pero escribe palabra a palabra, así que solo se usa para 2 o 3
+idiomas con más oyentes; NLLB sigue con el resto **a la vez**. Si Ollama falla o tarda más de
+`--llm-timeout` (4 s), esa frase la traduce NLLB; tras 3 fallos seguidos, 60 s solo con NLLB.
+
+```bash
+ollama pull translategemma              # una vez, ~3,3 GB (versión 4B)
+npm run bench:ollama                    # velocidad y traducciones de NLLB frente a Ollama (es, en)
+npm run bench:ollama -- --llm-langs es,en,fr --llm-model translategemma:12b
+npm start -- --llm-langs es,en          # en directo
+```
+
+Sin medir todavía en el Mac. Memoria: Whisper (~1,6 GB) + NLLB (~0,6 GB) + TranslateGemma 4B
+(~3,3 GB); si además se usa el modo idea (gemma3:4b) son otros ~3,3 GB. Ollama usa la tarjeta
+gráfica, como Whisper: comprobar en un culto de prueba con `report.py`.
+
 ## Medir opciones de transcripción (paso 2 del plan)
 
 Con al menos 50 frases corregidas y la sesión marcada como **Prueba**:

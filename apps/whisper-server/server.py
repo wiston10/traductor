@@ -11,7 +11,7 @@ Todo corre en este ordenador: gratis, sin claves y sin enviar audio a nadie.
 Módulos:
   segmenter.py  corte del audio en frases (+ puerta de volumen)
   asr.py        motores Whisper (torch, mlx, simulado) y filtros del texto
-  translate.py  traducción NLLB, glosario y frases fijas
+  translate.py  traducción NLLB (+ Ollama opcional), glosario y frases fijas
   dialect.py    palabras de dialecto → alemán estándar (lista revisada a mano)
   rooms.py      la sala: reparte cada frase a los móviles, cada uno en su idioma
   net.py        qué páginas pueden conectarse
@@ -47,7 +47,7 @@ from metrics import Metrics
 from net import is_local, is_public_path, lan_ip, origin_allowed, same_origin
 from rooms import Listener, Room, load_secret
 from segmenter import FRAME, SAMPLE_RATE, Segmenter  # noqa: F401
-from translate import LANGUAGES, TranslationService, clean_targets, load_backend, short_code
+from translate import LANGUAGES, TranslationService, clean_targets, load_backend, load_hybrid, short_code
 
 HERE = Path(__file__).resolve().parent
 log = logging.getLogger("whisper-server")
@@ -278,6 +278,8 @@ def public_url(app: web.Application) -> tuple[str, bool]:
 
 
 def join_url(app: web.Application) -> str:
+    if app.get("bridge"):
+        return f"{app['bridge'].base}/?pin={app['room'].pin}"
     base, _ = public_url(app)
     return f"{base}/oyente?pin={app['room'].pin}"
 
@@ -285,8 +287,12 @@ def join_url(app: web.Application) -> str:
 async def api_room(request: web.Request) -> web.Response:
     room: Room = request.app["room"]
     base, reachable = public_url(request.app)
+    bridge = request.app.get("bridge")
+    if bridge:
+        base, reachable = bridge.base, True
     return web.json_response({**room.stats(), "url": join_url(request.app), "base": base,
                               "reachable": reachable,
+                              "bridge": {"ok": bridge.ok, "url": bridge.base} if bridge else None,
                               "languages": {k: v[1] for k, v in LANGUAGES.items()}})
 
 
@@ -482,6 +488,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mt-device", choices=("cpu", "mps"), default="cpu",
                         help="Dónde traduce NLLB: cpu (deja la tarjeta gráfica a Whisper) o mps "
                              "(tarjeta gráfica, experimental; compite con Whisper). Elegir con bench_mt.py --comparar")
+    parser.add_argument("--llm-langs", default="", metavar="IDIOMAS",
+                        help="Idiomas que traduce Ollama (TranslateGemma) en vez de NLLB, p. ej. es,en. "
+                             "Vacío = solo NLLB. Medir antes con  npm run bench:ollama")
+    parser.add_argument("--llm-model", default="translategemma",
+                        help="Modelo de Ollama para traducir (por defecto translategemma, 4B)")
+    parser.add_argument("--llm-timeout", type=float, default=4.0, metavar="SEG",
+                        help="Si Ollama tarda más, esa frase la traduce NLLB")
     parser.add_argument("--data-dir", default=str(HERE / "training-data"),
                         help="Carpeta donde se guardan las frases para entrenamiento")
     parser.add_argument("--idea-model", default="gemma3:4b",
@@ -494,6 +507,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pin", default=None, help="PIN de la sala (por defecto, uno al azar de 4 cifras)")
     parser.add_argument("--public-url", default="",
                         help="Dirección pública para el QR (p. ej. un túnel). Por defecto, la IP de este Mac")
+    parser.add_argument("--puente", default="", metavar="URL",
+                        help="Puente en tu hosting: dirección de api.php (p. ej. https://tu-web.ch/traductor/api.php). "
+                             "Los móviles entran por el hosting; la clave va en .clave-puente")
+    parser.add_argument("--puente-clave", default="", help="Clave del puente (mejor en el archivo .clave-puente)")
     parser.add_argument("--max-listeners", type=int, default=300, help="Máximo de móviles en la sala")
     parser.add_argument("--allow-origin", action="append", default=[],
                         help="Permitir otra web (p. ej. https://usuario.github.io). Repetible.")
@@ -521,11 +538,20 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
     if translator is None:
         backend = load_backend(args.translate, beams=args.mt_beams, threads=args.mt_threads,
                                device=args.mt_device)
+        if getattr(args, "llm_langs", "") and args.translate not in ("off", "fake"):
+            backend = load_hybrid(backend, args.llm_langs, args.llm_model, args.llm_timeout)
         translator = TranslationService(backend) if backend else None
     app["translator"] = translator
     # Secreto para firmar los pases de los móviles: junto a la carpeta de datos, fuera de git
     secret = load_secret(Path(args.data_dir).resolve().parent / ".secret-sala")
     app["room"] = Room(args.language, pin=args.pin, secret=secret, translator=translator)
+    app["bridge"] = None
+    if getattr(args, "puente", ""):
+        from bridge import Bridge, load_key
+        if not args.puente.startswith("https://") and not args.puente.startswith("http://127.0.0.1"):
+            raise SystemExit("--puente debe empezar por https:// (el PIN y las frases van por internet)")
+        app["bridge"] = Bridge(args.puente.rstrip("/"), load_key(args.puente_clave), app["room"])
+        app["room"].bridge = app["bridge"]
     app["dialect"] = Dialect.load()
     if len(app["dialect"]):
         log.info("Dialecto: %d palabras revisadas → alemán estándar", len(app["dialect"]))
@@ -563,9 +589,13 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
 
     async def _start_room(app_: web.Application) -> None:
         app_["room"].start()
+        if app_["bridge"]:
+            app_["bridge"].start()
 
     async def _close(app_: web.Application) -> None:
         await app_["room"].stop()
+        if app_["bridge"]:
+            await app_["bridge"].stop()
         await app_["idea"].close()
     app.on_startup.append(_start_room)
     app.on_cleanup.append(_close)
@@ -589,7 +619,10 @@ def main() -> None:
         log.info("Traducción en el servidor activa (%s)", app["translator"].name)
     log.info("Abre http://localhost:%d en Chrome", args.port)
     base, reachable = public_url(app)
-    if reachable:
+    if app["bridge"]:
+        log.info("Sala para móviles por el hosting: %s · PIN %s · QR en http://localhost:%d/sala",
+                 app["bridge"].base, app["room"].pin, args.port)
+    elif reachable:
         log.info("Sala para móviles: %s/oyente · PIN %s · QR en http://localhost:%d/sala",
                  base, app["room"].pin, args.port)
     else:

@@ -1,0 +1,43 @@
+# Puente en el hosting
+
+Los móviles entran por tu hosting (con su dirección fija y https). El Mac sigue haciendo
+todo el trabajo (Whisper y traducción) y solo **envía el texto** al hosting. El Mac no
+queda abierto a internet. Funciona en casi cualquier hosting con **PHP 7.4 o más nuevo**:
+no hace falta Python, Node ni Docker.
+
+## Instalar (una vez)
+
+1. Crea una clave larga en el Mac (Terminal):
+   ```bash
+   openssl rand -hex 24 > apps/whisper-server/.clave-puente
+   ```
+   ```bash
+   cat apps/whisper-server/.clave-puente
+   ```
+2. Copia `config.ejemplo.php` como `config.php` y pega esa clave entre las comillas.
+3. Sube a tu hosting, por FTP o con el administrador de archivos, una carpeta (por ejemplo
+   `traductor`) con: `api.php`, `index.html`, `config.php`, `.htaccess` y la carpeta `datos`
+   (con su `.htaccess` dentro). La carpeta `datos` tiene que poder escribirse.
+4. Abre `https://tu-web/traductor/` en el móvil: debe pedir el PIN.
+
+## Usar en el culto
+
+```bash
+npm start -- --puente https://tu-web/traductor/api.php
+```
+
+La página `http://localhost:8765/sala` muestra el QR con la dirección del hosting y el PIN.
+
+## Qué guarda el hosting
+
+En `datos/`: las últimas 200 frases con sus traducciones, qué idioma lee cada móvil (sin
+nombres) y los intentos de PIN fallidos por dirección IP (se borran a los 5 minutos). El PIN
+se guarda cifrado con la clave. Si tu hosting usa Nginx (no lee `.htaccess`), pon la carpeta
+de datos fuera de la web con `define('PUENTE_DATOS', '/ruta/fuera/de/public_html/datos');`
+en `config.php`.
+
+## Retraso
+
+Los móviles preguntan cada segundo: el texto llega de media medio segundo más tarde que
+por la Wi-Fi de la iglesia. Con 50 móviles son unas 50 peticiones por segundo, pequeñas;
+un hosting compartido normal lo aguanta, pero conviene probarlo antes de un culto.

@@ -7,6 +7,9 @@ Traducción en el servidor con NLLB-200 (Meta), gratis y en este ordenador.
     Si no está, se usa transformers (más lento) o se queda desactivado.
   - Licencia del modelo: CC BY-NC 4.0 → solo uso NO comercial (como el modelo suizo).
 
+Opcional: un modelo de Ollama (TranslateGemma) traduce los 2-3 idiomas con más oyentes y NLLB
+el resto. Si Ollama falla o tarda más de lo permitido, esa frase la traduce NLLB (--llm-langs).
+
 Antes de traducir: glosario bíblico (si existe para la pareja) y frases fijas litúrgicas.
 """
 from __future__ import annotations
@@ -16,6 +19,7 @@ import json
 import logging
 import re
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -230,6 +234,167 @@ class FakeBackend(_Backend):
         if self.delay:
             time.sleep(self.delay)
         return {t: f"[{t}] {text}" for t in targets}
+
+
+# ---------------------------------------------------------------------------
+# Ollama (TranslateGemma) para los idiomas principales, NLLB de respaldo
+# ---------------------------------------------------------------------------
+OLLAMA = "http://127.0.0.1:11434"
+# Nombres en inglés: así los pide la plantilla oficial de TranslateGemma
+ENGLISH_NAMES = {
+    "en": "English", "zh": "Chinese", "hi": "Hindi", "es": "Spanish", "ar": "Arabic", "fr": "French",
+    "bn": "Bengali", "pt": "Portuguese", "id": "Indonesian", "ur": "Urdu", "ru": "Russian",
+    "de": "German", "ja": "Japanese", "mr": "Marathi", "vi": "Vietnamese", "it": "Italian",
+    "tr": "Turkish", "uk": "Ukrainian", "fa": "Persian", "ti": "Tigrinya", "pl": "Polish",
+}
+# Plantilla recomendada para TranslateGemma (Google, enero de 2026): un solo mensaje del usuario,
+# idiomas con su código, y dos líneas en blanco antes del texto.
+TG_PROMPT = (
+    "You are a professional {sl} ({sc}) to {tl} ({tc}) translator. Your goal is to accurately convey "
+    "the meaning and nuances of the original {sl} text while adhering to {tl} grammar, vocabulary, "
+    "and cultural sensitivities.\n"
+    "Produce only the {tl} translation, without any additional explanations or commentary. "
+    "Please translate the following {sl} text into {tl}:\n\n\n{text}"
+)
+
+
+def tg_prompt(text: str, src: str, tgt: str) -> str:
+    return TG_PROMPT.format(sl=ENGLISH_NAMES[src], sc=src, tl=ENGLISH_NAMES[tgt], tc=tgt, text=text.strip())
+
+
+def clean_llm_output(raw: str, source: str) -> str:
+    """Primera respuesta útil del modelo, sin comillas ni prefijos. Vacía si no parece una traducción."""
+    t = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL | re.IGNORECASE).strip()
+    lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
+    t = " ".join(lines).strip().strip("\"'«»“”`*").strip()
+    t = re.sub(r"^(translation|traducción|übersetzung)\s*:\s*", "", t, flags=re.IGNORECASE)
+    if not t or len(t) > 3 * len(source) + 40:          # vacía o se ha puesto a explicar
+        return ""
+    return t
+
+
+def _post_json(url: str, body: dict, timeout: float) -> dict:
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:          # noqa: S310 (solo 127.0.0.1)
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _get_json(url: str, timeout: float) -> dict:
+    with urllib.request.urlopen(url, timeout=timeout) as r:          # noqa: S310
+        return json.loads(r.read().decode("utf-8"))
+
+
+class OllamaTranslator:
+    """Una frase, un idioma, por la API local de Ollama. Lanza una excepción si falla."""
+
+    def __init__(self, model: str = "translategemma", base: str = OLLAMA, timeout: float = 4.0,
+                 post=_post_json, get=_get_json):
+        self.model = model
+        self.base = base
+        self.timeout = timeout
+        self._post = post
+        self._get = get
+
+    def status(self) -> tuple[bool, str]:
+        """¿Ollama arrancado y el modelo descargado?"""
+        try:
+            data = self._get(f"{self.base}/api/tags", 3.0)
+        except Exception:  # noqa: BLE001
+            return False, "Ollama no está arrancado. Ábrelo (o ejecuta «ollama serve»)."
+        names = {m.get("name", "") for m in data.get("models", [])}
+        if self.model in names or f"{self.model}:latest" in names:
+            return True, ""
+        return False, f"Falta el modelo. Ejecuta: ollama pull {self.model}"
+
+    def translate(self, text: str, src: str, tgt: str, timeout: float | None = None) -> str:
+        body = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": tg_prompt(text, src, tgt)}],
+            "stream": False,
+            "keep_alive": "30m",        # cargado durante todo el culto
+            "options": {"temperature": 0, "num_predict": 256, "num_ctx": 1024},
+        }
+        data = self._post(f"{self.base}/api/chat", body, timeout or self.timeout)
+        out = clean_llm_output(data.get("message", {}).get("content", ""), text)
+        if not out:
+            raise ValueError("respuesta vacía o no parece una traducción")
+        return out
+
+
+class HybridBackend(_Backend):
+    """
+    Los idiomas de `llm_langs` los traduce Ollama (en paralelo); el resto, NLLB a la vez.
+    Si Ollama falla o no contesta antes de `timeout`, esos idiomas los traduce NLLB.
+    Tras 3 fallos seguidos se deja de preguntar a Ollama durante 60 s (no retrasar cada frase).
+    """
+
+    def __init__(self, fallback: _Backend | None, llm: OllamaTranslator, llm_langs: list[str],
+                 timeout: float = 4.0, parallel: int = 2):
+        self.fallback = fallback
+        self.llm = llm
+        self.llm_langs = [short_code(c) for c in llm_langs if short_code(c) in ENGLISH_NAMES]
+        self.timeout = timeout
+        self._pool = ThreadPoolExecutor(max_workers=max(1, parallel), thread_name_prefix="ollama")
+        self.failures = 0               # seguidos
+        self.total_failures = 0
+        self.llm_used = 0
+        self._paused_until = 0.0
+        base = fallback.name if fallback else "sin-nllb"
+        self.name = f"{base}+ollama-{llm.model}[{','.join(self.llm_langs)}]"
+
+    def _llm_available(self) -> bool:
+        return time.monotonic() >= self._paused_until
+
+    def _failed(self, tgt: str, exc: Exception) -> None:
+        self.failures += 1
+        self.total_failures += 1
+        log.warning("Ollama no tradujo a %s (%s): lo traduce NLLB", tgt, str(exc)[:80] or type(exc).__name__)
+        if self.failures >= 3:
+            self._paused_until = time.monotonic() + 60
+            self.failures = 0
+            log.warning("Ollama falla seguido: 60 s solo con NLLB")
+
+    def translate_many(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
+        use_llm = self._llm_available() and src in ENGLISH_NAMES
+        llm_t = [t for t in targets if use_llm and t in self.llm_langs]
+        rest = [t for t in targets if t not in llm_t]
+        deadline = time.monotonic() + self.timeout
+        futures = {t: self._pool.submit(self.llm.translate, text, src, t, self.timeout) for t in llm_t}
+        out: dict[str, str] = {}
+        if rest and self.fallback:
+            out.update(self.fallback.translate_many(text, src, rest))
+        failed = []
+        for t, fut in futures.items():
+            try:
+                out[t] = fut.result(timeout=max(0.0, deadline - time.monotonic()))
+                self.failures = 0
+                self.llm_used += 1
+            except Exception as exc:  # noqa: BLE001  (incluye el tiempo agotado)
+                self._failed(t, exc)
+                failed.append(t)
+        if failed and self.fallback:
+            out.update(self.fallback.translate_many(text, src, failed))
+        return out
+
+
+def parse_langs(value: str) -> list[str]:
+    return [c for c in (short_code(x.strip()) for x in (value or "").split(",")) if c]
+
+
+def load_hybrid(fallback: _Backend | None, llm_langs: str, model: str = "translategemma",
+                timeout: float = 4.0, base: str = OLLAMA, check: bool = True) -> _Backend | None:
+    """NLLB + Ollama para `llm_langs` (p. ej. "es,en"). Sin idiomas o sin Ollama: queda NLLB solo."""
+    langs = parse_langs(llm_langs)
+    if not langs:
+        return fallback
+    llm = OllamaTranslator(model, base=base, timeout=timeout)
+    if check:
+        ok, msg = llm.status()
+        if not ok:
+            log.warning("Traducción con Ollama desactivada: %s Se sigue solo con NLLB.", msg)
+            return fallback
+    return HybridBackend(fallback, llm, langs, timeout=timeout)
 
 
 def load_backend(kind: str = "auto", model_dir: Path = CT2_DIR, beams: int = 2, threads: int = 4,

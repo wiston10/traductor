@@ -67,3 +67,73 @@ def test_sin_nllb_instalado_queda_desactivado():
     # «auto» sin el modelo convertido: desactivada, sin romper el arranque
     from pathlib import Path
     assert T.load_backend("auto", model_dir=Path("/no/existe")) is None
+
+
+class _FakeOllama:
+    """Simula la API de Ollama: responde «<tgt>: texto» o falla / tarda según se pida."""
+
+    def __init__(self, fail=(), delay=0.0, models=("translategemma:latest",)):
+        self.fail, self.delay, self.models = set(fail), delay, models
+        self.bodies = []
+
+    def post(self, url, body, timeout):
+        import time as _t
+        self.bodies.append(body)
+        prompt = body["messages"][0]["content"]
+        tgt = prompt.split(" translator.")[0].split("(")[-1].rstrip(")")
+        if self.delay:
+            _t.sleep(min(self.delay, timeout))
+            if self.delay > timeout:
+                raise TimeoutError("timed out")
+        if tgt in self.fail:
+            raise ConnectionError("Ollama caído")
+        text = prompt.rsplit("\n\n\n", 1)[1]
+        return {"message": {"content": f"\"{tgt}: {text}\"\n"}}
+
+    def get(self, url, timeout):
+        return {"models": [{"name": m} for m in self.models]}
+
+
+def test_plantilla_translategemma():
+    p = T.tg_prompt(" Gott ist treu. ", "de", "es")
+    assert p.startswith("You are a professional German (de) to Spanish (es) translator.")
+    assert p.endswith("Spanish:\n\n\nGott ist treu.")
+    assert set(T.ENGLISH_NAMES) >= set(T.ALL_LANGUAGES)
+    assert T.clean_llm_output("«Dios es fiel.»\n", "Gott ist treu.") == "Dios es fiel."
+    assert T.clean_llm_output("Translation: Dios es fiel.", "Gott ist treu.") == "Dios es fiel."
+    assert T.clean_llm_output("x" * 200, "Kurz.") == ""          # se puso a explicar: no vale
+
+
+def test_ollama_y_nllb_de_respaldo():
+    fake = _FakeOllama(fail={"en"})
+    llm = T.OllamaTranslator(post=fake.post, get=fake.get)
+    assert llm.status() == (True, "")
+    nllb = T.FakeBackend()
+    hib = T.HybridBackend(nllb, llm, ["es", "en"], timeout=1.0)
+    svc = T.TranslationService(hib)
+    out = svc.translate_sync("Gott ist treu.", "de", ["es", "en", "zh"])
+    assert out["es"] == "es: Gott ist treu."               # Ollama
+    assert out["zh"] == "[zh] Gott ist treu."              # NLLB (no está en la lista)
+    assert out["en"] == "[en] Gott ist treu."              # Ollama falló → NLLB
+    assert list(out) == ["es", "en", "zh"]
+    assert fake.bodies[0]["options"]["temperature"] == 0 and fake.bodies[0]["stream"] is False
+    assert "ollama-translategemma[es,en]" in hib.name
+
+
+def test_ollama_lento_pasa_a_nllb_y_se_pausa():
+    fake = _FakeOllama(delay=0.5)
+    hib = T.HybridBackend(T.FakeBackend(), T.OllamaTranslator(post=fake.post, get=fake.get), ["es"], timeout=0.1)
+    for _ in range(3):
+        assert hib.translate_many("Hallo", "de", ["es"]) == {"es": "[es] Hallo"}
+    assert hib.total_failures == 3
+    n = len(fake.bodies)
+    assert hib.translate_many("Hallo", "de", ["es"]) == {"es": "[es] Hallo"}
+    assert len(fake.bodies) == n                           # en pausa: ni siquiera pregunta a Ollama
+
+
+def test_sin_ollama_queda_nllb():
+    nllb = T.FakeBackend()
+    assert T.load_hybrid(nllb, "") is nllb                 # sin idiomas: nada cambia
+    # Ollama apagado (puerto sin nada escuchando): sigue solo NLLB, sin romper el arranque
+    assert T.load_hybrid(nllb, "es", base="http://127.0.0.1:9") is nllb
+    assert T.parse_langs("es, EN ,pt-BR,") == ["es", "en", "pt"]

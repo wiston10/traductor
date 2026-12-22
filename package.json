@@ -10,6 +10,7 @@
     "setup:nllb": "bash tools/setup_nllb.sh",
     "bench": "cd apps/whisper-server && .venv/bin/python bench_asr.py",
     "bench:mt": "cd apps/whisper-server && .venv/bin/python bench_mt.py",
+    "bench:ollama": "cd apps/whisper-server && .venv/bin/python bench_mt.py --ollama",
     "evaluate": "cd apps/whisper-server && .venv/bin/python evaluate.py",
     "test": "node tools/check_web.mjs && cd apps/whisper-server && .venv/bin/python run_tests.py",
     "test:server": "cd apps/whisper-server && .venv/bin/python run_tests.py"

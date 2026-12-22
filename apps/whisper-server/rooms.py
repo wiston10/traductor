@@ -88,6 +88,7 @@ class Room:
         self.on_latency: Callable[[float, int], None] | None = None
         self._fails: dict[str, list[float]] = {}
         self._worker: asyncio.Task | None = None
+        self.bridge = None                       # bridge.Bridge: móviles conectados al hosting
 
     # ------------------------------------------------------------------ acceso
     def _pin_tag(self) -> str:
@@ -124,13 +125,19 @@ class Room:
     # ------------------------------------------------------------------ idiomas
     def active_langs(self) -> list[str]:
         wanted = list(self.operator_langs) + [l.lang for l in self.listeners.values()]
+        if self.bridge:
+            wanted += list(self.bridge.langs)
         return clean_targets(wanted, self.src)
 
     def stats(self) -> dict:
         by_lang: dict[str, int] = {}
         for l in self.listeners.values():
             by_lang[l.lang] = by_lang.get(l.lang, 0) + 1
-        return {"listeners": len(self.listeners), "langs": dict(sorted(by_lang.items())),
+        if self.bridge:
+            for k, v in self.bridge.langs.items():
+                by_lang[k] = by_lang.get(k, 0) + v
+        n = len(self.listeners) + (self.bridge.listeners if self.bridge else 0)
+        return {"listeners": n, "langs": dict(sorted(by_lang.items())),
                 "operator": self.operator is not None, "seq": self.seq, "pin": self.pin,
                 "translate": self.translator.name if self.translator else None}
 
@@ -146,6 +153,8 @@ class Room:
         state = "live" if send else "waiting"
         for l in list(self.listeners.values()):
             await self._safe(l.send, P.room_state(state))
+        if self.bridge:
+            self.bridge.poke()
         await self._notify_operator()
 
     # ------------------------------------------------------------------ oyentes
@@ -199,6 +208,15 @@ class Room:
                 self._enqueue(ln.seq)
         await self._notify_operator()
 
+    async def remote_langs_changed(self, new_langs: list[str]) -> None:
+        """Un móvil del hosting eligió un idioma nuevo: traducir también las frases recientes."""
+        if not self.translator:
+            return
+        for ln in list(self.lines)[-REPLAY_NEW:]:
+            if any(self._text_for(ln, lang) is None for lang in new_langs if lang != self.src):
+                self._enqueue(ln.seq)
+        await self._notify_operator()
+
     async def _send_lines(self, l: Listener, lines: list[Line]) -> None:
         for ln in lines:
             await self._safe(l.send, self._line_msg(ln, l.lang))
@@ -214,6 +232,8 @@ class Room:
         self.seq += 1
         line = Line(self.seq, text, t_end or time.monotonic())
         self.lines.append(line)
+        if self.bridge:
+            self.bridge.line_changed(line.seq)
         for l in list(self.listeners.values()):
             await self._safe(l.send, self._line_msg(line, l.lang))
         if self.translator and self.active_langs():
@@ -239,6 +259,8 @@ class Room:
                 await self._safe(self.operator, P.translation(seq, {}, 0, error=str(exc)[:200]))
             return
         line.tr.update(result)
+        if self.bridge:
+            self.bridge.line_changed(seq)
         if self.on_latency:
             self.on_latency(time.monotonic() - line.t, len(targets))
         if self.operator:

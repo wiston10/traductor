@@ -3,9 +3,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = new URL("../apps/web/", import.meta.url).pathname;
+const dirs = ["../apps/web/", "../apps/puente/"].map((d) => new URL(d, import.meta.url).pathname);
 let bad = 0;
-for (const file of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
+for (const [dir, file] of dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".html")).map((f) => [d, f]))) {
   const html = readFileSync(join(dir, file), "utf8");
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   scripts.forEach((code, i) => {
@@ -15,6 +15,6 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
   // Lección de Barnaba: una política de seguridad bloquea onclick="…" en el HTML (botones muertos)
   const inline = html.match(/\son(click|change|input|submit)=/gi);
   if (inline) { bad++; console.error(`FALLA ${file}: ${inline.length} manejadores en el HTML (usar addEventListener)`); }
-  if (!bad) console.log(`OK    ${file} (${scripts.length} script)`);
+  if (!bad) console.log(`OK    ${dir.split("/").filter(Boolean).pop()}/${file} (${scripts.length} script)`);
 }
 process.exit(bad ? 1 : 0);
