@@ -118,6 +118,9 @@ Licencias de los modelos (dos son solo para uso no comercial): [`AVISO_LICENCIAS
 ## Recomendaciones
 
 - Guarda el proyecto **fuera de iCloud** (por ejemplo `~/dev/traductor`): iCloud puede
-  quitar archivos del disco mientras se trabaja. `npm run check` avisa si pasa.
+  quitar archivos del disco mientras se trabaja, también las librerías de `.venv`, y entonces el
+  servidor tarda minutos en arrancar o falla. `npm run check` y `Traductor.command` avisan si pasa.
+  Si mueves la carpeta, borra `apps/whisper-server/.venv` y ejecuta `npm run setup`: el entorno de
+  Python guarda la ruta antigua.
 - La calidad depende sobre todo del audio: mejor un cable desde la mesa de sonido o el
   audio del directo que un micrófono al fondo de la sala.

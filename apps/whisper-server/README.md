@@ -72,6 +72,7 @@ http://localhost:8765/healthz
 | La traducción falla o no contesta | Reintenta; si no, muestra el original marcado «sin traducir». Tras 3 fallos descansa 60 s |
 | Se acumula trabajo | Corta en las pausas para no hacer trozos enormes y traduce primero los idiomas con más oyentes |
 | Se reinicia el servidor | Mismo PIN y mismos pases: los móviles vuelven solos |
+| El modelo aún se carga | La página abre igual y lo dice; lo que se diga mientras tanto se traduce al terminar |
 | Se abre otra página de operador | La segunda no manda hasta pulsar «Transmitir desde aquí» |
 
 ## Seguridad

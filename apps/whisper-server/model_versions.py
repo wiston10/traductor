@@ -75,6 +75,15 @@ def go_offline_if_ready(model: str, weights: bool = True) -> bool:
     return ready
 
 
+def quiet_transformers() -> None:
+    """Calla los consejos técnicos de transformers (no son errores)."""
+    try:
+        from transformers.utils import logging as hf_logging
+        hf_logging.set_verbosity_error()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def load_with_cache(model: str, load, weights: bool = True):
     """
     Ejecuta `load()` sin conexión si el modelo ya está descargado. Si aun así falta algún

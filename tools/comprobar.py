@@ -21,6 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRV = ROOT / "apps" / "whisper-server"
 sys.path.insert(0, str(SRV))
+CORE = {"torch", "transformers", "aiohttp", "numpy", "segno", "ctranslate2", "sentencepiece"}
+SF_DATALESS = 0x40000000        # macOS: el archivo está en iCloud, pero no en este disco
+ICLOUD_HELP = ("En Finder, clic derecho en la carpeta del proyecto → «Mantener descargado», y espera a que termine. "
+               "Mejor aún: saca la carpeta de Documentos")
 ICONS = {"ok": "✅", "warn": "⚠️ ", "bad": "❌"}
 results: list[str] = []
 
@@ -30,7 +34,27 @@ def say(level: str, text: str) -> None:
     print(ICONS[level], text)
 
 
+def not_on_disk(root: Path) -> list[Path]:
+    """Archivos que iCloud ha quitado del disco, sin abrirlos (abrirlos los descargaría uno a uno)."""
+    out = []
+    for folder, _dirs, files in os.walk(root):
+        for name in files:
+            p = Path(folder) / name
+            try:
+                if getattr(os.lstat(p), "st_flags", 0) & SF_DATALESS:
+                    out.append(p)
+            except OSError:
+                out.append(p)
+    return out
+
+
 def main() -> int:
+    away = not_on_disk(ROOT)
+    if "--solo-icloud" in sys.argv:             # lo usa Traductor.command antes de arrancar
+        if away:
+            print(f"⚠️  {len(away)} archivos del proyecto están en iCloud y no en este Mac: arrancará muy lento o fallará.")
+            print(f"   {ICLOUD_HELP}.\n")
+        return 0
     v = sys.version_info
     say("ok" if (3, 12) <= v[:2] <= (3, 14) else "bad", f"Python {platform.python_version()}")
     if platform.system() != "Darwin" or platform.machine() != "arm64":
@@ -46,11 +70,11 @@ def main() -> int:
                 have = "falta"
             if have != m.group(2):
                 wrong.append(f"{m.group(1)} ({have}, se espera {m.group(2)})")
-    missing = [w for w in wrong if "(falta," in w]
+    missing = [w for w in wrong if "(falta," in w and w.split(" ")[0] in CORE]
     if missing:
         say("bad", "Faltan piezas: " + ", ".join(missing) + ". Ejecuta:  npm run setup")
     elif wrong:
-        say("warn", "Versiones distintas de las probadas: " + ", ".join(wrong))
+        say("warn", "Versiones distintas de las fijadas: " + ", ".join(wrong) + ". Funciona; para igualarlas:  npm run setup")
     else:
         say("ok", "Todas las piezas, con su versión probada")
 
@@ -71,13 +95,15 @@ def main() -> int:
     unreadable = []
     for base in (ROOT / "apps", ROOT / "tools"):
         for p in base.rglob("*"):
-            if ".venv" in p.parts or not p.is_file():
+            if ".venv" in p.parts or p in away or not p.is_file():
                 continue
             try:
                 with p.open("rb") as f:
                     f.read(1)
             except OSError:
                 unreadable.append(str(p.relative_to(ROOT)))
+    say(*(("bad", f"{len(away)} archivos están en iCloud y no en este disco (p. ej. {away[0].relative_to(ROOT)}). "
+           + ICLOUD_HELP) if away else ("ok", "Todos los archivos están en este disco")))
     say(*(("bad", f"{len(unreadable)} archivos no se pueden leer (¿iCloud los quitó del disco?): "
            + ", ".join(unreadable[:3])) if unreadable else ("ok", "Todos los archivos se pueden leer")))
 

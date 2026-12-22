@@ -15,16 +15,18 @@ Antes de traducir: glosario bíblico (si existe para la pareja) y frases fijas l
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import re
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
-from model_versions import load_with_cache, revision_for
+from model_versions import load_with_cache, quiet_transformers, revision_for
 
 log = logging.getLogger("whisper-server")
 
@@ -229,6 +231,45 @@ class _Backend:
         emit(self.translate_many(text, src, targets))
 
 
+class LazyBackend(_Backend):
+    """
+    Carga el motor de verdad en segundo plano: la página abre al momento y dice qué está pasando,
+    en vez de parecer caída mientras se leen las librerías y el modelo.
+    """
+
+    def __init__(self, name: str, load: Callable[[], _Backend], tries: int = 3, pause: float = 2.0):
+        self.name = name
+        self.state, self.error = "loading", ""
+        self._load, self._tries, self._pause = load, tries, pause
+        self._real: _Backend | None = None
+        self.done = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="carga-traductor", daemon=True).start()
+
+    def _run(self) -> None:
+        for n in range(1, self._tries + 1):
+            try:
+                self._real = self._load()
+                self.state, self.error = "ready", ""
+                break
+            except (Exception, SystemExit) as exc:  # noqa: BLE001
+                self.error = str(exc)[:200] or type(exc).__name__
+                log.error("El traductor no se pudo cargar: %s", self.error)
+                # Un archivo que no se deja leer (iCloud) puede llegar a la segunda; lo demás no se arregla solo
+                if not isinstance(exc, OSError) or isinstance(exc, FileNotFoundError) or n == self._tries:
+                    self.state = "error"
+                    break
+                time.sleep(self._pause)
+        self.done.set()
+
+    def translate_many(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
+        if self._real is None:
+            raise RuntimeError("el traductor se está cargando" if self.state == "loading"
+                               else f"el traductor no arrancó: {self.error}")
+        return self._real.translate_many(text, src, targets)
+
+
 class Ct2Backend(_Backend):
     """CTranslate2 + modelo convertido a int8: el más rápido en procesador."""
     name = "nllb-ct2"
@@ -236,6 +277,7 @@ class Ct2Backend(_Backend):
     def __init__(self, model_dir: Path, beams: int = 2, threads: int = 4, device: str = "cpu"):
         import ctranslate2
         from transformers import AutoTokenizer
+        quiet_transformers()
         ctranslate2.set_log_level(logging.ERROR)          # sin consejos en la consola
         # cpu: int8 (el más ligero). mps (tarjeta gráfica de Apple, experimental en CTranslate2):
         # el tipo lo elige CTranslate2. Ojo: en mps compite con Whisper por la tarjeta gráfica.
@@ -270,6 +312,7 @@ class HfBackend(_Backend):
 
     def __init__(self, beams: int = 2):
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+        quiet_transformers()
         self.tok, self.model = load_with_cache(HF_MODEL, lambda: (
             AutoTokenizer.from_pretrained(HF_MODEL, revision=revision_for(HF_MODEL)),
             AutoModelForSeq2SeqLM.from_pretrained(HF_MODEL, revision=revision_for(HF_MODEL))))
@@ -493,6 +536,16 @@ def load_backend(kind: str = "auto", model_dir: Path = CT2_DIR, beams: int = 2, 
     raise ValueError(f"motor de traducción desconocido: {kind}")
 
 
+def lazy_backend(kind: str = "auto", model_dir: Path = CT2_DIR, beams: int = 2, threads: int = 4,
+                 device: str = "cpu") -> _Backend | None:
+    """Como load_backend, pero sin esperar: aquí solo se mira si está instalado (no se carga nada)."""
+    installed = importlib.util.find_spec("ctranslate2") and (model_dir / "model.bin").exists()
+    if kind == "transformers" or (kind in ("auto", "ct2") and installed):
+        name = "nllb-transformers" if kind == "transformers" else f"nllb-ct2-{device}"
+        return LazyBackend(name, lambda: load_backend(kind, model_dir, beams, threads, device))
+    return load_backend(kind, model_dir, beams, threads, device)
+
+
 class TranslationService:
     """
     Lo que usa el servidor: glosario + frases fijas + motor, en UN hilo propio
@@ -514,6 +567,28 @@ class TranslationService:
     @property
     def name(self) -> str:
         return self.backend.name
+
+    @property
+    def _lazy(self) -> LazyBackend | None:
+        base = getattr(self.backend, "fallback", None) or self.backend
+        return base if isinstance(base, LazyBackend) else None
+
+    @property
+    def state(self) -> str:
+        """loading · ready · error"""
+        return self._lazy.state if self._lazy else "ready"
+
+    @property
+    def error(self) -> str:
+        return self._lazy.error if self._lazy else ""
+
+    async def load(self) -> bool:
+        """Carga el motor en segundo plano, si hace falta. True = listo."""
+        if self._lazy and not self._lazy.done.is_set():
+            self._lazy.start()
+            while not self._lazy.done.is_set():
+                await asyncio.sleep(0.1)
+        return self.state == "ready"
 
     def translate_sync(self, text: str, src: str, targets: list[str], emit: Emit | None = None) -> dict[str, str]:
         """Todos los idiomas. Con `emit`, además avisa de cada uno en cuanto está."""

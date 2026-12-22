@@ -121,7 +121,12 @@ class Health:
                 + ("" if can else ". Si no vuelve, cierra el servidor y ejecútalo otra vez"))
 
         if room is not None and room.translator is not None:
-            if room.translation_paused:
+            tr_state = getattr(room.translator, "state", "ready")
+            if tr_state == "loading":
+                add("translation_state", "warn", "Cargando el traductor…")
+            elif tr_state == "error":
+                add("translation_state", "alert", f"El traductor no arranca: {room.translator.error}")
+            elif room.translation_paused:
                 add("translation_state", "alert", "Traducción interrumpida: sigue el intérprete")
             add("pending", grade("pending", room.pending), f"{room.pending} frases esperando traducción")
 
@@ -170,7 +175,8 @@ class Health:
                         "restarts": getattr(transcriber, "restarts", 0),
                         "p90_s": r(p90(self.whisper)),
                         "busy_s": r(now - self.whisper_since) if self.whisper_since is not None else 0},
-            "translation": {"p90_s": r(p90(self.translation)),
+            "translation": {"state": getattr(room.translator, "state", "ready") if room and room.translator else "off",
+                            "p90_s": r(p90(self.translation)),
                             "pending": room.pending if room else 0,
                             "paused": bool(room and room.translation_paused)},
             "total_p90_s": r(p90(self.total)),

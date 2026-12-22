@@ -16,7 +16,7 @@ case "$PWD/" in
   "$HOME/Documents/"*|"$HOME/Desktop/"*|*"/Mobile Documents/"*)
     echo "⚠ La carpeta del proyecto está en Documentos, el Escritorio o iCloud."
     echo "  Si iCloud los sincroniza, puede quitar archivos del disco en pleno culto."
-    echo "  Es mejor moverla (con el servidor parado), por ejemplo a  ~/dev/traductor"
+    echo "  Es mejor moverla ANTES de instalar (con el servidor parado), por ejemplo a  ~/dev/traductor"
     echo ;;
 esac
 

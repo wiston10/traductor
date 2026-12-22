@@ -59,7 +59,7 @@ from room_state import RoomStateFile
 from rooms import BUSY_PENDING, Listener, Room, load_secret
 from segmenter import FRAME, SAMPLE_RATE, Segmenter  # noqa: F401
 from supervise import supervise
-from translate import ALL_LANGUAGES, TranslationService, clean_targets, load_backend, load_hybrid, short_code
+from translate import ALL_LANGUAGES, TranslationService, clean_targets, lazy_backend, load_hybrid, short_code
 
 HERE = Path(__file__).resolve().parent
 log = logging.getLogger("whisper-server")
@@ -529,7 +529,11 @@ async def api_check(request: web.Request) -> web.Response:
         add("whisper", None, "Whisper todavía se está cargando: espera un momento y repite")
     else:
         add("whisper", False, f"Whisper no arranca: {tr.error}")
-    if app["translator"]:
+    if app["translator"] and app["translator"].state != "ready":
+        loading = app["translator"].state == "loading"
+        add("translation", None if loading else False, "El traductor todavía se está cargando: espera un momento y repite"
+            if loading else f"El traductor no arranca: {app['translator'].error}")
+    elif app["translator"]:
         try:
             out, took = await app["translator"].translate("Gott ist treu.", "de", ["es"] if app["room"].src != "es"
                                                           else ["en"], timeout=15)
@@ -872,7 +876,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
                                              beams=args.beam, context=args.context)
     app["transcriber"] = transcriber
     if translator is None:
-        backend = load_backend(args.translate, beams=args.mt_beams, threads=args.mt_threads,
+        backend = lazy_backend(args.translate, beams=args.mt_beams, threads=args.mt_threads,
                                device=args.mt_device)
         if getattr(args, "llm_langs", "") and args.translate not in ("off", "fake"):
             backend = load_hybrid(backend, args.llm_langs, args.llm_model, args.llm_timeout)
@@ -972,6 +976,11 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         except Exception:  # noqa: BLE001  (ya está anotado; la página lo muestra)
             pass
 
+    async def _load_translator() -> None:
+        if app["translator"] and await app["translator"].load():
+            log.info("Traductor listo")
+            room.translator_ready()
+
     async def _start_room(app_: web.Application) -> None:
         for sid in store.expired_sessions(app_["data_dir"], args.caducidad_dias):
             n = await asyncio.to_thread(store.delete_session, app_["data_dir"], sid)
@@ -981,6 +990,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
             app_["bridge"].start()
         spawn(supervise("latido", _pulse, lambda name, _exc: health.error(name)))
         spawn(_load())
+        spawn(_load_translator())
 
     async def _shutdown(app_: web.Application) -> None:
         """Al parar el servidor: cerrar las conexiones ya, sin esperar a que cada móvil conteste."""
@@ -1023,18 +1033,13 @@ def main() -> None:
     # Silenciar mensajes técnicos que no son errores (descargas, avisos de transformers)
     for noisy in ("httpx", "huggingface_hub", "urllib3"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    try:
-        from transformers.utils import logging as hf_logging
-        hf_logging.set_verbosity_error()
-    except Exception:  # noqa: BLE001
-        pass
     if app_port_busy(args.host, args.port):
         raise SystemExit(f"El puerto {args.port} ya está ocupado: ¿hay otro servidor abierto en otra ventana?")
     app = build_app(args)
     if app["translator"]:
         log.info("Traducción en el servidor activa (%s)", app["translator"].name)
     log.info("Abre http://localhost:%d en Chrome%s", args.port,
-             "" if app["transcriber"].state == "ready" else " (Whisper se termina de cargar mientras tanto)")
+             "" if app["transcriber"].state == "ready" else " (los modelos se terminan de cargar mientras tanto)")
     base, reachable = public_url(app)
     if app["bridge"]:
         log.info("Sala para móviles por el hosting: %s · PIN %s · QR en http://localhost:%d/sala",

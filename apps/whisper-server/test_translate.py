@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pruebas de la traducción (sin descargar el modelo NLLB: motor simulado)."""
 import asyncio
+import time
 
 import translate as T
 
@@ -185,3 +186,23 @@ def test_sin_ollama_queda_nllb():
     # Ollama apagado (puerto sin nada escuchando): sigue solo NLLB, sin romper el arranque
     assert T.load_hybrid(nllb, "es", base="http://127.0.0.1:9") is nllb
     assert T.parse_langs("es, EN ,pt-BR,") == ["es", "en", "pt"]
+
+
+def test_el_traductor_carga_sin_bloquear():
+    calls = []
+
+    def load():
+        calls.append(1)
+        time.sleep(0.2)
+        if len(calls) == 1:
+            raise TimeoutError(60, "Operation timed out")        # iCloud no entrega un archivo
+        return T.FakeBackend()
+    svc = T.TranslationService(T.LazyBackend("x", load, pause=0.01))
+    assert svc.state == "loading"
+    assert asyncio.run(svc.load()) and svc.state == "ready" and len(calls) == 2
+    assert svc.translate_sync("Eins.", "de", ["es"]) == {"es": "[es] Eins."}
+
+    def broken():
+        raise SystemExit("falta algo")
+    svc = T.TranslationService(T.LazyBackend("x", broken))
+    assert not asyncio.run(svc.load()) and svc.state == "error" and "falta algo" in svc.error

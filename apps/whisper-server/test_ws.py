@@ -476,3 +476,22 @@ async def test_whisper_colgado_en_directo_no_pierde_la_frase():
         second, _ = await _until(op, "final", timeout=15)
         assert (first["seq"], second["seq"]) == (1, 2) and tr.restarts == 1
         assert [float(m["text"].split()[3]) for m in (first, second)] == [3.0, 4.0], (first, second)   # todo el audio
+
+
+@_aio
+async def test_lo_dicho_mientras_carga_el_traductor_se_traduce_despues():
+    import threading
+
+    import translate as T
+    go = threading.Event()
+    lazy = T.LazyBackend("lento", lambda: (go.wait(10), T.FakeBackend())[1])
+    async with _App(backend=lazy) as a:
+        op = await a.operator()                                  # la página ya funciona
+        await op.send_bytes(_pcm(SIL, _voice(1.0), SIL))
+        first, _ = await _until(op, "translation")
+        report = await (await a.client.get("/healthz")).json()
+        assert first.get("error") and report["translation"]["state"] == "loading" and report["errors_5min"] == 0
+        assert "Cargando el traductor" in json.dumps(report, ensure_ascii=False)
+        go.set()
+        late, _ = await _until(op, "translation")
+        assert late["seq"] == 1 and late["tr"]["es"].startswith("[es]")

@@ -82,3 +82,22 @@ def test_whisper_que_no_carga_lo_dice():
         assert tr.state == "error" and tr.restarts == 0
     finally:
         tr.close()
+
+
+class _SlowDisk(asr.MockTranscriber):
+    """La primera carga falla porque el disco (iCloud) no entrega un archivo a tiempo."""
+
+    def __init__(self, mark: str):
+        super().__init__()
+        if not os.path.exists(mark):
+            open(mark, "w").close()
+            raise TimeoutError(60, "Operation timed out")
+
+
+def test_whisper_reintenta_si_el_disco_no_responde():
+    tr = A.ProcessTranscriber(_mark(), factory=_SlowDisk)
+    try:
+        tr.wait_ready()
+        assert tr.state == "ready" and "Sekunden" in tr._run(AUDIO)
+    finally:
+        tr.close()

@@ -27,6 +27,8 @@ log = logging.getLogger("whisper-server")
 
 FIRST_RETRY = 2.0        # espera antes de volver a cargar si la carga misma falla
 MAX_LOAD_FAILS = 3
+# El disco no entregó un archivo a tiempo (EIO, EDEADLK, ETIMEDOUT): pasa cuando iCloud lo tiene que traer
+SLOW_DISK = {5, 11, 35, 60, 110}
 RELOAD_LIMIT = 180.0     # volver a cargar un modelo ya descargado no puede tardar más que esto
 
 
@@ -47,7 +49,8 @@ def _child(conn, level: int, factory, args: tuple, kwargs: dict) -> None:
     try:
         tr = factory(*args, **kwargs)
     except (Exception, SystemExit) as exc:  # noqa: BLE001
-        conn.send(("error", str(exc) or type(exc).__name__))
+        slow = isinstance(exc, OSError) and exc.errno in SLOW_DISK
+        conn.send(("slow-disk" if slow else "error", str(exc) or type(exc).__name__))
         return
     conn.send(("ready", tr.prompt_text))
     while True:
@@ -117,8 +120,12 @@ class ProcessTranscriber(_Base):
             self._load_fails += 1
             self.error = value
             self._kill()
-            self.state = "error"
             log.error("Whisper no se pudo cargar: %s", value)
+            if kind == "slow-disk" and self._load_fails < MAX_LOAD_FAILS and not self.closing:
+                self._spawn()                            # a la segunda, el archivo suele estar ya en el disco
+                begin = time.monotonic()
+                continue
+            self.state = "error"
         if self.state != "ready":
             raise WhisperUnavailable(self.error or "Whisper se está cerrando")
 

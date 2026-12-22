@@ -412,6 +412,9 @@ class Room:
         targets = [t for t in self.active_langs() if t not in line.tr]
         if not targets:
             return
+        if self.translator.state == "loading":    # el original ya; translator_ready() lo encarga otra vez
+            await self._translation_failed(line, targets, "el traductor se está cargando", count=False)
+            return
         waiting = self.pending - 1
         if self.translation_paused or (waiting > 2 and time.monotonic() - line.t > STALE_S):
             await self._translation_failed(line, targets, "traducción en pausa")
@@ -482,7 +485,7 @@ class Room:
             task.add_done_callback(self._telling.discard)
 
     async def _translation_failed(self, line: Line, targets: list[str], error: str,
-                                  tell_operator: bool = True) -> None:
+                                  tell_operator: bool = True, count: bool = True) -> None:
         """Nadie se queda mirando «…»: se muestra el original, marcado como «sin traducir»."""
         line.failed.update(targets)
         if self.bridge:
@@ -490,12 +493,18 @@ class Room:
         for l in list(self.listeners.values()):
             if l.lang in targets:
                 l.post(self._line_msg(line, l.lang))
-        if self.on_error and error:
+        if self.on_error and error and count:
             self.on_error("traducción")
         if self.operator and tell_operator and any(t in self.operator_langs for t in targets):
             await self._safe(self.operator, P.translation(line.seq, {}, 0, error=error))
         self._changed()
         await self._let_send()
+
+    def translator_ready(self) -> None:
+        """El traductor terminó de cargar: traducir lo que se dijo mientras tanto."""
+        for ln in self.lines:
+            if ln.failed - set(ln.tr):
+                self._enqueue(ln.seq)
 
     async def worker(self) -> None:
         """Traduce en orden; la transcripción nunca espera por esto."""

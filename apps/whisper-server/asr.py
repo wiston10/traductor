@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from model_versions import load_with_cache, revision_for
+from model_versions import load_with_cache, quiet_transformers, revision_for
 from segmenter import SAMPLE_RATE
 
 log = logging.getLogger("whisper-server")
@@ -179,6 +179,7 @@ class Transcriber(_Base):
         super().__init__(beams, context)
         import torch
         from transformers import pipeline
+        quiet_transformers()
 
         model_id = TORCH_ALIASES.get(model_id, model_id)
         if device is None:

@@ -7,6 +7,7 @@ if [ ! -x .venv/bin/python ]; then
   read -r -p "Pulsa Intro para cerrar."
   exit 1
 fi
+.venv/bin/python ../../tools/comprobar.py --solo-icloud
 PAGE="http://localhost:8765"
 # Abre Chrome en cuanto el servidor conteste (o el navegador de siempre, si no hay Chrome)
 ( for _ in $(seq 1 120); do
