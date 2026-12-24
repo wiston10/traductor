@@ -35,6 +35,7 @@ LIMITS = {
     "disk": (5.0, 1.0),           # GB libres
 }
 WHISPER_NOTICE = 8.0      # Whisper lleva tanto con una sola frase: avisar ya
+SLOW_LOAD = 120.0         # cargar un modelo ya descargado tarda mucho menos: avisar de que algo pasa
 
 
 def p90(values) -> float:
@@ -109,9 +110,12 @@ class Health:
         state = getattr(transcriber, "state", "ready")
         if state == "loading":
             again = getattr(transcriber, "restarts", 0) > 0
+            secs = now - getattr(transcriber, "loading_since", now)
             add("whisper_state", "alert" if again and active else "warn",
                 "Whisper se está reiniciando: el audio se guarda y saldrá enseguida" if again
-                else "Cargando Whisper…")
+                else "Cargando Whisper…" if secs < SLOW_LOAD
+                else f"Whisper lleva {secs / 60:.0f} min cargando. La primera vez descarga el modelo; si no lo es, "
+                     "ciérralo y ejecuta  npm run check")
         elif state == "error":
             add("whisper_state", "alert", f"Whisper no arranca: {getattr(transcriber, 'error', '')}")
         elif self.whisper_since is not None and now - self.whisper_since >= WHISPER_NOTICE:

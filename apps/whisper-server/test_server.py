@@ -291,6 +291,11 @@ def test_semaforo():
     assert h.report()["level"] == "alert"
     now[0] += 301
     assert h.report()["level"] == "ok"
+    from types import SimpleNamespace
+    slow = SimpleNamespace(state="loading", loading_since=now[0] - 30)
+    assert h.report(transcriber=slow)["text"] == "Cargando Whisper…"
+    slow.loading_since = now[0] - 300
+    assert "5 min cargando" in h.report(transcriber=slow)["text"]
     h.memory_gb = 0.5
     assert h.report()["items"][0] == {"id": "memory", "level": "alert",
                                       "text": "Queda poca memoria (0.5 GB): cierra otros programas"}

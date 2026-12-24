@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import multiprocessing as mp
+import os
 import signal
 import threading
 import time
@@ -40,8 +41,16 @@ class WhisperUnavailable(RuntimeError):
     """Whisper no se pudo cargar."""
 
 
-def _child(conn, level: int, factory, args: tuple, kwargs: dict) -> None:
+def _exit_with(parent: int) -> None:
+    """Si el servidor desaparece de golpe, este proceso se cierra, también a mitad de una carga."""
+    while os.getppid() == parent:
+        time.sleep(1)
+    os._exit(0)
+
+
+def _child(conn, level: int, factory, args: tuple, kwargs: dict, parent: int) -> None:
     """Lo que ejecuta el proceso de Whisper: cargar una vez y contestar frase a frase."""
+    threading.Thread(target=_exit_with, args=(parent,), daemon=True).start()
     signal.signal(signal.SIGINT, signal.SIG_IGN)         # Ctrl+C lo gestiona el servidor
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(message)s")
     for noisy in ("httpx", "huggingface_hub", "urllib3"):
@@ -86,9 +95,10 @@ class ProcessTranscriber(_Base):
     def _spawn(self) -> None:
         factory, args, kwargs = self._make
         self.state, self.error = "loading", ""
+        self.loading_since = time.monotonic()
         ours, theirs = self._ctx.Pipe()
         self._proc = self._ctx.Process(target=_child, name="whisper", daemon=True,
-                                       args=(theirs, log.getEffectiveLevel(), factory, args, kwargs))
+                                       args=(theirs, log.getEffectiveLevel(), factory, args, kwargs, os.getpid()))
         self._proc.start()
         theirs.close()                                   # si el proceso muere, la tubería lo dice
         self._conn = ours

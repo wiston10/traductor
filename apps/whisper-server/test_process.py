@@ -101,3 +101,40 @@ def test_whisper_reintenta_si_el_disco_no_responde():
         assert tr.state == "ready" and "Sekunden" in tr._run(AUDIO)
     finally:
         tr.close()
+
+
+def _slow_load(mark: str):
+    """Una carga que no acaba nunca (archivo en iCloud) y anota su proceso."""
+    with open(mark, "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(120)
+
+
+def test_el_proceso_no_queda_huerfano_si_matan_al_servidor_mientras_carga():
+    import subprocess
+    import sys
+    mark = _mark()
+    code = ("import sys, time\nimport asr_process as A, test_process as T\n"
+            "if __name__ == '__main__':\n    A.ProcessTranscriber(sys.argv[1], factory=T._slow_load)\n    time.sleep(60)\n")
+    script = os.path.join(tempfile.mkdtemp(), "servidor.py")
+    with open(script, "w") as f:
+        f.write(code)
+    here = os.path.dirname(os.path.abspath(__file__))
+    server = subprocess.Popen([sys.executable, script, mark], env={**os.environ, "PYTHONPATH": here})
+    try:
+        for _ in range(200):
+            if os.path.exists(mark) and os.path.getsize(mark):
+                break
+            time.sleep(0.05)
+        with open(mark) as f:
+            pid = int(f.read())
+    finally:
+        server.kill()
+        server.wait()
+    for _ in range(60):
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if not out or out.startswith("Z"):
+            return
+        time.sleep(0.1)
+    os.kill(pid, 9)
+    raise AssertionError("el proceso de Whisper siguió vivo")
