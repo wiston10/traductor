@@ -1,7 +1,7 @@
 // Pruebas de los módulos de la página, sin navegador.  Uso: node --test tools/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 for (const f of ["glosario", "enlace"]) {
   (0, eval)(readFileSync(new URL(`../apps/web/js/${f}.js`, import.meta.url), "utf8"));
@@ -94,11 +94,14 @@ test("si el servidor no está arrancado, la primera conexión lo dice", async ()
 const paginas = ["web/oyente.html", "puente/index.html"].map((f) => readFileSync(new URL(`../apps/${f}`, import.meta.url), "utf8"));
 const trozo = (html, a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
 const Lector = new Function(trozo(paginas[0], "class Lector", "// </voz>") + "; return Lector;")();
+const lectores = [];
+after(() => lectores.forEach((l) => l.stop()));                       // sin esto, sus temporizadores no dejan terminar
 class Frase { constructor(text) { this.text = text; } }
 function movil(voices = [{ lang: "es-ES", localService: true }]) {
   const said = [], notes = [];
   const synth = { getVoices: () => voices, cancelled: 0, speak: (u) => said.push(u), cancel() { this.cancelled++; } };
   const lector = new Lector({ synth, Utterance: Frase, onVoice: (ok) => notes.push(ok), onBlocked: () => notes.push("blocked") });
+  lectores.push(lector);
   lector.buffer = 0;                                                 // el colchón tiene su propia prueba
   return { lector, said, notes, synth, texts: () => said.map((u) => u.text) };
 }

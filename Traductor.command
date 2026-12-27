@@ -17,10 +17,10 @@ PAGE="http://localhost:8765"
     fi
     sleep 1
   done ) &
-# Frases más enteras, algo más tarde: trozos de 5 a 12 s y hasta 5 s de espera por si la frase sigue
-# --voz azure y --traducir-con azure envían a Microsoft el TEXTO de la prédica (nunca el audio). Para que no salga nada:
+# Las opciones (y qué se envía a Azure) están en tools/mac/opciones.sh. Para que no salga nada:
 #   ./Traductor.command --voz off --traducir-con mac
+. ../../tools/mac/opciones.sh
 # caffeinate: que el Mac no se duerma mientras el traductor esté en marcha
-caffeinate -dims .venv/bin/python server.py --host 0.0.0.0 --min-seg 5 --max-seg 12 --silence 0.8 --unir-frases 5 --voz azure --traducir-con azure "$@"
+caffeinate -dims .venv/bin/python server.py "${OPCIONES[@]}" "$@"
 echo
 read -r -p "El traductor se ha parado. Pulsa Intro para cerrar."

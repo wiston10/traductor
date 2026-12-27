@@ -123,3 +123,21 @@ def test_cada_movil_oye_la_voz_que_elige():
             assert stats["voice"]["used"] > 0
             await op.close()
     asyncio.run(go())
+
+
+def test_el_mac_ofrece_la_app_de_android():
+    try:
+        import aiohttp  # noqa: F401
+    except ImportError:
+        return "SKIP"
+    from test_ws import _App
+
+    async def go():
+        async with _App() as a:
+            a.app["apk"] = Path(a.tmp) / "traductor.apk"
+            assert (await a.client.get("/traductor.apk")).status == 404
+            assert not (await (await a.client.get("/api/room")).json())["apk"]
+            a.app["apk"].write_bytes(b"PK")
+            r = await a.client.get("/traductor.apk")
+            assert r.status == 200 and "android.package-archive" in r.headers["Content-Type"] and await r.read() == b"PK"
+    asyncio.run(go())

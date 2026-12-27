@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colores de momentum-church.ch -->
+<resources>
+    <color name="fondo">#0F2A32</color><color name="tarjeta">#173943</color><color name="turquesa">#2D7D97</color>
+    <color name="celeste">#D6EAEF</color><color name="suave">#A9D0DC</color><color name="linea">#38D6EAEF</color><color name="coral">#FFB08C</color>
+</resources>

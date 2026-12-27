@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:colorBackground">@color/fondo</item>
+        <item name="android:colorAccent">@color/celeste</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+    </style>
+    <style name="Pildora" parent="android:Widget.Material.Button">
+        <item name="android:layout_width">match_parent</item><item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item><item name="android:paddingStart">24dp</item><item name="android:paddingEnd">24dp</item>
+        <item name="android:textAllCaps">false</item><item name="android:textSize">17sp</item>
+        <item name="android:textColor">#FFFFFF</item><item name="android:background">@drawable/pildora_borde</item>
+        <item name="android:stateListAnimator">@null</item><item name="android:layout_marginTop">12dp</item>
+    </style>
+    <style name="Pildora.Principal">
+        <item name="android:textColor">@color/fondo</item><item name="android:background">@drawable/pildora</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="Campo" parent="android:Widget.Material.EditText">
+        <item name="android:layout_width">match_parent</item><item name="android:layout_height">56dp</item>
+        <item name="android:paddingStart">24dp</item><item name="android:paddingEnd">24dp</item><item name="android:layout_marginTop">12dp</item>
+        <item name="android:background">@drawable/pildora_borde</item><item name="android:textColorHint">@color/suave</item>
+    </style>
+</resources>

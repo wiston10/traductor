@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Übersetzer</string>
+    <string name="titulo">Live-Übersetzung</string>
+    <string name="ayuda">Höre die Predigt in deiner Sprache. Verbinde dich mit demselben WLAN und scanne den Code auf dem Bildschirm.</string>
+    <string name="escanear">QR-Code scannen</string>
+    <string name="ultima">Zurück zum letzten Raum</string>
+    <string name="escribir">Adresse eingeben</string>
+    <string name="entrar">Beitreten</string>
+    <string name="apunta">Richte die Kamera auf den QR-Code</string>
+    <string name="qr_malo">Dieser Code gehört zu keinem Übersetzungsraum.</string>
+    <string name="direccion_mala">Diese Adresse ist ungültig. Beispiel: 192.168.1.20</string>
+    <string name="sin_sala">Raum nicht gefunden. Prüfe, ob dein Handy im selben WLAN ist.</string>
+    <string name="sin_camara">Zum Scannen wird die Kamera benötigt. Du kannst die Adresse auch eingeben.</string>
+    <string name="escuchando">Übersetzung wird abgespielt</string>
+    <string name="parar">Stoppen</string>
+</resources>

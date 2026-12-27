@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Live Translation</string>
+    <string name="titulo">Live translation</string>
+    <string name="ayuda">Listen to the sermon in your language. Join the same Wi-Fi and scan the code on the screen.</string>
+    <string name="escanear">Scan QR code</string>
+    <string name="ultima">Back to the last room</string>
+    <string name="escribir">Type the address</string>
+    <string name="entrar">Enter</string>
+    <string name="apunta">Point at the QR code on the screen</string>
+    <string name="qr_malo">That code is not from a translation room.</string>
+    <string name="direccion_mala">That address is not valid. Example: 192.168.1.20</string>
+    <string name="sin_sala">Room not found. Check that your phone is on the same Wi-Fi.</string>
+    <string name="sin_camara">Camera access is needed to scan. You can also type the address.</string>
+    <string name="escuchando">Listening to the translation</string>
+    <string name="parar">Stop</string>
+</resources>

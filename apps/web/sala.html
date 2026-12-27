@@ -57,6 +57,7 @@
   <p class="pin"><small>PIN</small> <span id="pin">····</span></p>
   <p class="url" id="url"></p>
   <p class="stats" id="stats">Cargando…</p>
+  <p class="url" id="apk"></p>
   <p class="url" id="voiceUse"></p>
   <ul id="alerts"></ul>
   <div class="admin">
@@ -118,6 +119,7 @@
       $("stats").textContent = `${r.listeners} ${r.listeners === 1 ? "oyente" : "oyentes"}` +
         (langs ? ` · ${langs}` : "") + (r.operator ? " · en directo" : " · esperando al operador");
       const num = (n) => n.toLocaleString("es-ES");
+      $("apk").textContent = r.apk ? `App para Android: ${r.apk}` : "";
       const use = (name, u) => u ? `${name}: ${num(u.used)} de ${num(u.limit)} caracteres este mes` : "";
       $("voiceUse").textContent = [use("Traductor de Azure", r.azure), use("Voces de Azure", r.voice)].filter(Boolean).join(" · ");
       showAlerts([

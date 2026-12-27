@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Traductor</string>
+    <string name="titulo">Traducción en directo</string>
+    <string name="ayuda">Escucha la prédica en tu idioma. Conéctate a la misma Wi-Fi y escanea el código de la pantalla.</string>
+    <string name="escanear">Escanear código QR</string>
+    <string name="ultima">Volver a la última sala</string>
+    <string name="escribir">Escribir la dirección</string>
+    <string name="entrar">Entrar</string>
+    <string name="apunta">Apunta al código QR de la pantalla</string>
+    <string name="qr_malo">Ese código no es de una sala de traducción.</string>
+    <string name="direccion_mala">Esa dirección no es válida. Ejemplo: 192.168.1.20</string>
+    <string name="sin_sala">No encuentro la sala. Comprueba que el móvil está en la misma Wi-Fi.</string>
+    <string name="sin_camara">Hace falta la cámara para escanear. También puedes escribir la dirección.</string>
+    <string name="escuchando">Escuchando la traducción</string>
+    <string name="parar">Parar</string>
+</resources>

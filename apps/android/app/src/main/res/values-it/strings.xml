@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Traduttore</string>
+    <string name="titulo">Traduzione in diretta</string>
+    <string name="ayuda">Ascolta la predica nella tua lingua. Collegati alla stessa rete Wi-Fi e scansiona il codice sullo schermo.</string>
+    <string name="escanear">Scansiona il codice QR</string>
+    <string name="ultima">Torna all’ultima sala</string>
+    <string name="escribir">Scrivi l’indirizzo</string>
+    <string name="entrar">Entra</string>
+    <string name="apunta">Inquadra il codice QR sullo schermo</string>
+    <string name="qr_malo">Questo codice non è di una sala di traduzione.</string>
+    <string name="direccion_mala">Indirizzo non valido. Esempio: 192.168.1.20</string>
+    <string name="sin_sala">Sala non trovata. Controlla che il telefono sia sulla stessa rete Wi-Fi.</string>
+    <string name="sin_camara">Per scansionare serve la fotocamera. Puoi anche scrivere l’indirizzo.</string>
+    <string name="escuchando">Ascolto della traduzione</string>
+    <string name="parar">Ferma</string>
+</resources>

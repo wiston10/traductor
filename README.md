@@ -103,6 +103,27 @@ npm test   # páginas + servidor + puente PHP (si hay PHP), sin modelos; tambié
 
 Licencias de los modelos (dos son solo para uso no comercial): [`AVISO_LICENCIAS.md`](AVISO_LICENCIAS.md).
 
+## Arranque automático en el Mac
+
+`bash tools/mac/servicio.sh instalar` hace que la sala arranque al iniciar sesión, sin ventana, y crea el icono
+**Traductor** (en `~/Applications`) para abrirla, encenderla o apagarla. Apagada, vuelve en el próximo inicio de sesión.
+Si `Traductor.command` está abierto, espera a que se cierre. El Mac solo se mantiene despierto mientras alguien
+transmite o escucha. Las opciones están en `tools/mac/opciones.sh` y el registro en
+`~/Library/Logs/org.traductor.sala.log`. Para quitarlo: `bash tools/mac/servicio.sh desinstalar`.
+
+## App para Android
+
+`bash tools/android/apk.sh` (necesita Android Studio) crea `apps/android/traductor.apk`. Con la sala encendida, los móviles
+de la misma Wi-Fi lo descargan en `http://IP-DEL-MAC:8765/traductor.apk`; la dirección exacta aparece en la página de la
+sala. Android pedirá permiso para «instalar apps desconocidas». Funciona desde Android 8.
+
+La app escanea el QR, abre la misma página que el navegador y **sigue sonando con la pantalla apagada**. En la misma red se
+conecta sin cifrar (http), como el navegador; fuera de ella solo abre direcciones https con PIN.
+
+La firma se crea la primera vez en `~/.traductor-firma` y su clave queda en el Llavero (`android-firma`). **Haz una copia de
+las dos**: sin ellas no se pueden publicar actualizaciones de la app ya instalada. Al cambiar la app, sube `versionCode` en
+`apps/android/app/build.gradle.kts`.
+
 ## Privacidad
 
 - Motor **Whisper** (por defecto): el audio no sale del Mac.

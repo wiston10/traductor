@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/raiz" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:fillViewport="true" android:clipToPadding="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+        android:gravity="center_horizontal" android:padding="24dp">
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <View android:id="@+id/esfera" android:layout_width="184dp" android:layout_height="184dp" android:background="@drawable/esfera" android:importantForAccessibility="no" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="40dp" android:text="@string/titulo"
+            android:textColor="#FFFFFF" android:textAllCaps="true" android:textSize="32sp" android:fontFamily="sans-serif-black" android:lineSpacingMultiplier="0.95" android:accessibilityHeading="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/ayuda"
+            android:textColor="@color/suave" android:textSize="17sp" />
+        <Space android:layout_width="0dp" android:layout_height="24dp" android:layout_weight="1" />
+        <TextView android:id="@+id/aviso" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"
+            android:textColor="@color/coral" android:textSize="16sp" android:accessibilityLiveRegion="polite" />
+        <Button android:id="@+id/escanear" style="@style/Pildora.Principal" android:text="@string/escanear" />
+        <Button android:id="@+id/ultima" style="@style/Pildora" android:text="@string/ultima" android:visibility="gone" />
+        <Button android:id="@+id/escribir" style="@style/Pildora" android:background="@null" android:textColor="@color/suave" android:text="@string/escribir" />
+        <LinearLayout android:id="@+id/manual" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <EditText android:id="@+id/direccion" style="@style/Campo" android:hint="192.168.1.20" android:inputType="textUri" android:contentDescription="@string/escribir" />
+            <EditText android:id="@+id/pin" style="@style/Campo" android:hint="PIN" android:imeOptions="actionDone" android:inputType="number" android:maxLength="8" />
+            <Button android:id="@+id/entrar" style="@style/Pildora.Principal" android:text="@string/entrar" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

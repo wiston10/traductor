@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import time
 import weakref
 from pathlib import Path
@@ -432,6 +433,15 @@ async def ws_listener(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+async def android_app(request: web.Request) -> web.StreamResponse:
+    """La app de Android para instalar (la crea tools/android/apk.sh)."""
+    apk = request.app["apk"]
+    if not apk.is_file():
+        raise web.HTTPNotFound(text="La app aún no está creada: bash tools/android/apk.sh")
+    return web.FileResponse(apk, headers={"Content-Type": "application/vnd.android.package-archive",
+                                          "Content-Disposition": 'attachment; filename="traductor.apk"'})
+
+
 async def voice_audio(request: web.Request) -> web.Response:
     """El audio de una frase. Su dirección es secreta: solo la conocen los móviles que entraron en la sala."""
     cloud = request.app["room"].cloud
@@ -462,6 +472,7 @@ def join_url(app: web.Application) -> str:
 async def api_room(request: web.Request) -> web.Response:
     room: Room = request.app["room"]
     base, reachable = public_url(request.app)
+    lan = base.removeprefix("http://") if reachable and base.startswith("http://") else ""
     bridge = request.app.get("bridge")
     azure = room.translator.backend if room.translator else None
     if bridge:
@@ -469,6 +480,7 @@ async def api_room(request: web.Request) -> web.Response:
     return web.json_response({**room.stats(), "url": join_url(request.app), "base": base,
                               "reachable": reachable,
                               "bridge": {"ok": bridge.ok, "url": bridge.base} if bridge else None,
+                              "apk": f"http://{lan}/traductor.apk" if lan and request.app["apk"].is_file() else "",
                               "voice": room.cloud.stats() if room.cloud else None,
                               "azure": azure.stats() if isinstance(azure, cloud_translate.AzureBackend) else None,
                               "languages": {k: v[1] for k, v in ALL_LANGUAGES.items()}})
@@ -786,6 +798,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "hacer que Whisper invente listas de palabras. Medir con evaluate.py --vocab")
     parser.add_argument("--translate", choices=("auto", "ct2", "transformers", "off", "fake"), default="auto",
                         help="Traducción NLLB en el servidor. auto = si está instalada (bash tools/setup_nllb.sh)")
+    parser.add_argument("--despierto", action="store_true",
+                        help="El Mac no se duerme mientras alguien transmita o escuche (arranque automático)")
     parser.add_argument("--traducir-con", choices=("mac", "azure"), default="mac",
                         help="azure = traductor de Microsoft: envía el TEXTO de la prédica (no el audio); "
                              "si falla, traduce el Mac")
@@ -877,6 +891,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         return task
     app["spawn"] = spawn
     app["web_dir"] = HERE.parent / "web"
+    app["apk"] = HERE.parent / "android" / "traductor.apk"
     if transcriber is None:
         vocab = ""
         if args.vocab:
@@ -937,6 +952,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/ws/oyente", ws_listener)
     app.router.add_get("/oyente", oyente)
+    app.router.add_get("/traductor.apk", android_app)
     app.router.add_get("/sala", sala)
     app.router.add_get("/voz/{id}", voice_audio)
     app.router.add_get("/healthz", healthz)
@@ -972,6 +988,8 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         health.delivered(secs)
     room.on_latency, room.on_total, room.on_error = on_latency, on_total, health.error
 
+    awake = Awake()
+
     async def _pulse() -> None:
         """Latido cada 5 s: semáforo para el operador y señal de vida para los móviles."""
         last, n = None, 0
@@ -983,6 +1001,8 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
                 await app["live"].op.tell(msg)
             if n % 2 == 0:
                 room.beat()
+            if args.despierto:
+                awake.keep(app["live"].op is not None or bool(room.listeners))
             summary = (msg["level"], tuple(i["id"] for i in msg["items"]))
             if summary != last:
                 metrics.log("health", level=msg["level"], items=list(summary[1]))
@@ -1033,11 +1053,31 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         await app_["idea"].close()
         if room.cloud:
             await room.cloud.close()
+        awake.keep(False)
         await asyncio.to_thread(app_["transcriber"].close)
     app.on_startup.append(_start_room)
     app.on_shutdown.append(_shutdown)
     app.on_cleanup.append(_close)
     return app
+
+
+class Awake:
+    """Con --despierto: `caffeinate` solo mientras hace falta; si el servidor muere, termina con él (-w)."""
+
+    def __init__(self, command: tuple = ("/usr/bin/caffeinate", "-dims", "-w", str(os.getpid()))):
+        self.command, self.process = command, None
+
+    def keep(self, on: bool) -> None:
+        running = self.process is not None and self.process.poll() is None
+        if on and not running:
+            try:
+                self.process = subprocess.Popen(self.command)
+            except OSError as exc:
+                log.warning("No se puede evitar que el Mac se duerma: %s", exc)
+        elif not on and running:
+            self.process.terminate()
+            self.process.wait()
+            self.process = None
 
 
 def app_port_busy(host: str, port: int) -> bool:

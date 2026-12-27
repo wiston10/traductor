@@ -452,6 +452,22 @@ def test_protocolo():
     assert P.parse('{"type":"flush"}') == {"type": "flush"}
 
 
+def test_el_mac_despierto_solo_cuando_hace_falta():
+    try:
+        from server import Awake
+    except ImportError:
+        return "SKIP"
+    a = Awake(("sleep", "30"))
+    a.keep(False)
+    assert a.process is None
+    a.keep(True)
+    first = a.process
+    a.keep(True)
+    assert a.process is first and first.poll() is None
+    a.keep(False)
+    assert a.process is None and first.poll() is not None
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:

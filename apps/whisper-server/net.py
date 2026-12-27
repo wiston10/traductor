@@ -62,7 +62,7 @@ LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
 
 # Lo único que pueden abrir los móviles de la sala. Todo lo demás (audio, corrección,
 # frases guardadas, modo idea, estado del servidor) solo desde este ordenador.
-PUBLIC_PATHS = {"/oyente", "/ws/oyente", "/oyente.webmanifest"}
+PUBLIC_PATHS = {"/oyente", "/ws/oyente", "/oyente.webmanifest", "/traductor.apk"}
 
 
 def tls_context() -> ssl.SSLContext:

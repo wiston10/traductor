@@ -94,3 +94,10 @@ Thumbs.db
 /apps/puente/config.php
 /apps/puente/datos/*.json
 /apps/puente/datos/*.php
+
+# --- App Android ---
+/apps/android/.gradle/
+/apps/android/.kotlin/
+/apps/android/**/build/
+/apps/android/local.properties
+*.apk

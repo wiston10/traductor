@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Traducteur</string>
+    <string name="titulo">Traduction en direct</string>
+    <string name="ayuda">Écoute la prédication dans ta langue. Connecte-toi au même Wi-Fi et scanne le code affiché à l’écran.</string>
+    <string name="escanear">Scanner le code QR</string>
+    <string name="ultima">Revenir à la dernière salle</string>
+    <string name="escribir">Saisir l’adresse</string>
+    <string name="entrar">Entrer</string>
+    <string name="apunta">Vise le code QR à l’écran</string>
+    <string name="qr_malo">Ce code ne vient pas d’une salle de traduction.</string>
+    <string name="direccion_mala">Cette adresse n’est pas valide. Exemple : 192.168.1.20</string>
+    <string name="sin_sala">Salle introuvable. Vérifie que le téléphone est sur le même Wi-Fi.</string>
+    <string name="sin_camara">La caméra est nécessaire pour scanner. Tu peux aussi saisir l’adresse.</string>
+    <string name="escuchando">Écoute de la traduction</string>
+    <string name="parar">Arrêter</string>
+</resources>
