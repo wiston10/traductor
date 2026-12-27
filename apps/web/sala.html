@@ -6,39 +6,58 @@
 <title>Sala · QR para los oyentes</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --bg: #fff; --fg: #15171a; --muted: #5f646b; --line: #e3e3e3; --warn: #9c5d00; --warnbg: #fff4e0; }
+  :root { color-scheme: light; --bg: #fff; --fg: #171717; --soft: #525252; --line: rgba(23,23,23,.1);
+    --accent: #f0a63a; --warn: #8a5200; --warnbg: #fdf3e1; --bad: #c62a2f; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
-  h1 { font-size: 34px; margin: 0 0 6px; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+  h1 { font-size: 36px; line-height: 1.15; font-weight: 600; margin: 0 0 8px; }
+  .sub { color: var(--soft); margin: 0 0 24px; }
   #qr { width: min(48vh, 80vw); height: min(48vh, 80vw); image-rendering: pixelated; }
-  #noqr { display: none; color: var(--muted); max-width: 520px; }
-  .pin { font-size: 64px; font-weight: 700; letter-spacing: 0.15em; margin: 12px 0 0; }
-  .url { font-size: 20px; color: var(--muted); word-break: break-all; margin: 4px 0 18px; }
-  .stats { font-size: 20px; min-height: 1.4em; }
-  .admin { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-  #end.sure { background: #c53030; border-color: #c53030; color: #fff; }
-  #endMsg { color: var(--muted); font-size: 16px; min-height: 1.4em; max-width: 640px; }
-  @media print { .admin, #endMsg, .stats, .warn { display: none !important; } }
-  .warn { display: none; background: var(--warnbg); color: var(--warn); border-radius: 12px; padding: 14px 18px; max-width: 640px; margin-bottom: 20px; text-align: left; }
-  code { background: #f1f1f1; padding: 2px 6px; border-radius: 6px; }
-  button { font: inherit; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; cursor: pointer; margin-top: 12px; }
+  #noqr { display: none; color: var(--soft); max-width: 520px; }
+  /* Lo que se lee desde el fondo de la sala es el número, no la palabra «PIN» */
+  .pin { display: flex; align-items: baseline; gap: 16px; margin: 16px 0 0; padding: 0 8px 4px; border-bottom: 4px solid var(--accent); }
+  .pin small { font-size: 24px; color: var(--soft); }
+  #pin { font-size: 80px; line-height: 1; font-weight: 600; letter-spacing: .08em; margin-right: -.08em; font-variant-numeric: tabular-nums; }
+  .url { font-size: 20px; color: var(--soft); word-break: break-all; margin: 16px 0; }
+  .stats { margin: 0; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+  #alerts { list-style: none; margin: 8px 0 0; padding: 0; color: var(--warn); font-size: 16px; text-align: left; }
+  #alerts li { display: flex; gap: 8px; padding: 4px 0; }
+  #alerts .ico { margin-top: 3px; }
+  .admin { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 24px; }
+  #endMsg { color: var(--soft); font-size: 14px; line-height: 20px; min-height: 20px; max-width: 640px; margin: 12px 0 0; }
+  button { font: inherit; font-size: 14px; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--soft); cursor: pointer; transition: background-color 140ms cubic-bezier(.22,1,.36,1); }
+  button:hover { background: #f4f4f5; color: var(--fg); }
+  :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  #end.sure { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .warn { display: none; background: var(--warnbg); color: #5c3700; border-radius: 12px; padding: 16px 20px; max-width: 640px;
+    margin-bottom: 24px; text-align: left; font-size: 16px; line-height: 24px; }
+  .warn strong { font-weight: 600; }
+  code { background: rgba(23,23,23,.07); padding: 0 4px; border-radius: 4px; font-size: .9em; }
+  @media print { .admin, #endMsg, .stats, #alerts, .warn { display: none !important; } }
 </style>
 </head>
 <body>
+<!-- Iconos de lucide (licencia ISC), dentro de la página para que funcione sin internet -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+</svg>
   <div class="warn" id="warn">
     <strong>Los móviles aún no pueden entrar.</strong> El servidor solo escucha en este ordenador.
     Páralo y arráncalo con <code>npm run start:sala</code>. Los móviles tienen que estar en la misma red Wi-Fi
-    que este Mac. La primera vez, macOS preguntará si Python puede aceptar conexiones: pulsa <em>Permitir</em>.
+    que este Mac. La primera vez, macOS preguntará si Python puede aceptar conexiones: pulsa «Permitir».
   </div>
   <h1>Traducción en directo en tu móvil</h1>
   <p class="sub" id="sub">Escanea el código con la cámara</p>
   <img id="qr" alt="Código QR para entrar en la sala">
   <p id="noqr">Para ver el código QR instala segno: <code>cd apps/whisper-server && .venv/bin/pip install -r requirements.txt</code></p>
-  <p class="pin">PIN <span id="pin">····</span></p>
+  <p class="pin"><small>PIN</small> <span id="pin">····</span></p>
   <p class="url" id="url"></p>
   <p class="stats" id="stats">Cargando…</p>
+  <ul id="alerts"></ul>
   <div class="admin">
     <button id="copy">Copiar enlace</button>
     <button id="end">Terminar evento</button>
@@ -49,6 +68,18 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   let names = {}, url = "";
+  // Cada aviso en su línea; el texto nunca se interpreta como HTML
+  function showAlerts(list) {
+    const key = list.join("\n");
+    if ($("alerts").dataset.key === key) return;
+    $("alerts").dataset.key = key;
+    $("alerts").replaceChildren(...list.map((text) => {
+      const li = document.createElement("li"), span = document.createElement("span");
+      li.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-warn"/></svg>';
+      span.textContent = text; li.append(span);
+      return li;
+    }));
+  }
   $("qr").addEventListener("error", () => { $("qr").style.display = "none"; $("noqr").style.display = "block"; });
   $("copy").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(url); $("copy").textContent = "Copiado"; }
@@ -83,12 +114,15 @@
       $("url").textContent = r.base + "/oyente";
       $("warn").style.display = r.reachable ? "none" : "block";
       const langs = Object.entries(r.langs || {}).map(([k, n]) => `${names[k] || k} ${n}`).join(" · ");
-      $("stats").textContent = `📱 ${r.listeners} ${r.listeners === 1 ? "oyente" : "oyentes"}` +
-        (langs ? ` — ${langs}` : "") + (r.operator ? " · en directo" : " · esperando al operador") +
-        ((r.unserved || []).length ? ` · ⚠ sin traducir (más de ${r.max_langs} idiomas a la vez): ${r.unserved.map((k) => names[k] || k).join(", ")}` : "") +
-        (r.bridge && !r.bridge.ok ? " · ⚠ el hosting no responde" : "") +
-        (r.translate ? "" : " · ⚠ sin traducción en el servidor (npm run setup:nllb)");
+      $("stats").textContent = `${r.listeners} ${r.listeners === 1 ? "oyente" : "oyentes"}` +
+        (langs ? ` · ${langs}` : "") + (r.operator ? " · en directo" : " · esperando al operador");
+      showAlerts([
+        (r.unserved || []).length ? `Sin traducir (más de ${r.max_langs} idiomas a la vez): ${r.unserved.map((k) => names[k] || k).join(", ")}` : "",
+        r.bridge && !r.bridge.ok ? "El hosting no responde" : "",
+        r.translate ? "" : "Sin traducción en el servidor (npm run setup:nllb)"
+      ].filter(Boolean));
     } catch {
+      showAlerts([]);
       $("stats").textContent = "No se encuentra el servidor (¿está arrancado?)";
     }
   }

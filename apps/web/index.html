@@ -10,126 +10,165 @@
 <script src="js/enlace.js"></script>
 <style>
   :root {
-    --bg: #0f1115; --panel: #171a21; --line: #262a33; --text: #f2f2f2;
-    --muted: #8a8f98; --accent: #4ea1ff; --warn: #ffb020; --err: #ff5c5c; --ok: #3ddc84;
+    color-scheme: dark;
+    --bg: #141415; --panel: #19191b; --raised: #232325; --hover: #2c2c2f; --field: #0f0f10;
+    --line: rgba(237,237,237,.08); --edge: rgba(237,237,237,.14);
+    --text: #ededed; --soft: #a1a1a6; --muted: #8e8e94;
+    --accent: #f0a63a; --on-accent: #1a1205; --tint: rgba(240,166,58,.2);
+    --warn: #f0a63a; --err: #f0686c; --ok: #4cc38a; --errbg: #4a1d1f;
+    --ease: cubic-bezier(.22,1,.36,1);
     --fs: 44px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   body { display: flex; flex-direction: column; }
-  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
-    background: var(--panel); border-bottom: 1px solid var(--line); }
-  header select, header button, #settings input[type=number] {
-    font: inherit; font-size: 15px; background: #222632; color: var(--text);
-    border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
-  button { cursor: pointer; }
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+  /* Todos los controles: misma altura, mismo borde */
+  button, select, input[type=text], input[type=url], input[type=number] { font: inherit; font-size: 14px; height: 36px;
+    color: var(--text); border: 1px solid var(--edge); border-radius: 8px; padding: 0 12px; }
+  button, select { background-color: var(--raised); cursor: pointer; }
+  input[type=text], input[type=url], input[type=number], textarea { background: var(--field); }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
+  button:hover:not(:disabled), select:hover { background-color: var(--hover); }
   button:disabled { opacity: .5; cursor: default; }
-  #toggle { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 700; min-width: 120px; }
-  #toggle.running { background: var(--err); border-color: var(--err); }
-  #status { margin-left: auto; font-size: 15px; color: #c9ccd2; }
-  #status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-    background: var(--muted); margin-right: 6px; vertical-align: middle; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+  input[type=range] { accent-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  a { color: var(--text); text-decoration-color: var(--muted); text-underline-offset: 3px; }
+  /* ---------- barras ---------- */
+  header, #linkbar, #readbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
+  #linkbar, #readbar { color: var(--soft); }
+  #linkbar label, #readbar label { display: inline-flex; gap: 8px; align-items: center; }
+  /* Entre grupos hay más aire que dentro de cada grupo */
+  #toggle, #smaller, #catchup, #export { margin-left: 16px; }
+  #linkbar { column-gap: 20px; }
+  #openStream, #closeStream { margin-left: -12px; }
+  #readbar { column-gap: 24px; }
+  #toggle { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; min-width: 120px; }
+  #toggle:hover:not(:disabled) { background: #f6b758; }
+  #toggle.running { background: var(--err); border-color: var(--err); color: #1c0808; }
+  #toggle.running:hover:not(:disabled) { background: #f58588; }
+  #toggle .ico { fill: currentColor; }
+  #swap, #fullscreen, #closeStream { width: 36px; padding: 0; }
+  #smaller, #bigger { width: 44px; padding: 0; }
+  /* Anchos fijos: los textos que pone el programa no mueven lo demás al cargar */
+  #srcLang, #tgtLang { width: 188px; }
+  #readWpmLabel { display: inline-block; min-width: 92px; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+  #catchup { min-width: 92px; font-variant-numeric: tabular-nums; }
+  #catchup.behind { background: var(--warn); border-color: var(--warn); color: var(--on-accent); font-weight: 600; }
+  #status { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--soft); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
   #status.live .dot { background: var(--ok); }
   #status.warn .dot { background: var(--warn); }
   #status.err .dot { background: var(--err); }
-  #banner { display: none; padding: 10px 16px; background: #3a2a00; color: #ffd27a; font-size: 14px; }
-  #banner.show { display: block; }
-  #settings { display: none; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
-  #settings.open { display: block; max-height: 60vh; overflow-y: auto; }
-  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
-  /* Anchos fijos: los textos que pone el programa no mueven lo demás al cargar */
-  #srcLang, #tgtLang { width: 190px; }
-  #readWpmLabel { display: inline-block; min-width: 92px; }
-  #catchup { min-width: 92px; }
-  /* En directo solo queda lo que hace falta; «Ajustes» enseña el resto */
-  body.directo:not(.todo) .cfg { display: none; }
-  .chip { font-size: 14px; padding: 4px 10px; border-radius: 999px; background: #222632; white-space: nowrap; }
+  #status.warn, #status.err { color: var(--text); }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px;
+    background: var(--raised); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .chip[hidden] { display: none; }
-  #recChip { background: #5a1e1e; }
-  #banner.alert { background: #5a1e1e; color: #fff; font-size: 18px; font-weight: 600; }
-  #banner button { font: inherit; margin-left: 12px; background: #fff; color: #000; border: 0; border-radius: 8px; padding: 6px 12px; }
-  .seg.untranslated { color: #ffd27a; }
-  .seg .mark { font-size: .45em; vertical-align: middle; margin-right: .5em; padding: 2px 8px; border-radius: 6px;
-    background: #3a2a00; color: #ffd27a; white-space: nowrap; }
+  #recChip { background: var(--errbg); }
+  #recChip .dot { background: var(--err); }
+  #linkbar input[type=url] { flex: 1; min-width: 240px; }
+  #linkbar a { display: inline-flex; align-items: center; gap: 8px; height: 36px; color: var(--text); text-decoration: none; }
+  #linkbar a:hover { text-decoration: underline; }
+  #linkbar b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  #saveWrap.disabled { opacity: .45; }
+  #readbar input[type=range] { width: 160px; }
+  #readbar #guidePos { width: 112px; }
+  /* En directo solo queda lo que hace falta; «Ajustes» enseña el resto.
+     Con !important porque las barras tienen su propio display y si no ganarían a esta regla */
+  body.directo:not(.todo) .cfg { display: none !important; }
+  body.directo:not(.todo) #toggle { margin-left: 0; }
+
+  /* ---------- avisos ---------- */
+  #banner { display: none; align-items: center; gap: 12px; padding: 12px 16px; background: var(--raised);
+    border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+  #banner.show { display: flex; }
+  #banner .ico { color: var(--warn); }
+  #banner.alert { background: var(--errbg); color: #fff; font-size: 18px; line-height: 24px; font-weight: 500; }
+  #banner.alert .ico { color: #fff; width: 20px; height: 20px; }
+  #banner button { background: var(--text); color: #171717; border: 0; }
+  #banner button:hover { background: #fff; }
+
+  /* ---------- ajustes ---------- */
+  #settings { display: none; padding: 0 16px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+    font-size: 14px; line-height: 20px; }
+  #settings.open { display: block; max-height: 60vh; overflow-y: auto; }
+  #settings h2 { font-size: 16px; font-weight: 500; margin: 24px 0 8px; }
+  #settings p { margin: 8px 0; }
+  #settings details { margin: 12px 0; }
+  #settings summary { cursor: pointer; padding: 8px 0; }
+  #settings label { display: inline-flex; gap: 8px; align-items: center; margin-right: 16px; vertical-align: middle; }
+  #settings textarea { width: 100%; min-height: 160px; font: 14px/20px ui-monospace, Menlo, monospace;
+    color: var(--text); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 12px; }
+  #interimMs { width: 84px; }
+  #whisperUrl { width: 280px; }
   #terms { border-collapse: collapse; width: 100%; max-width: 760px; }
-  #terms th { text-align: left; font-weight: 600; padding: 4px 6px 4px 0; }
-  #terms td { padding: 3px 6px 3px 0; }
-  #settings input[type=text] { font: inherit; background: #11141a; color: var(--text); border: 1px solid #333847;
-    border-radius: 8px; padding: 6px 8px; }
+  #terms th { text-align: left; font-weight: 400; color: var(--soft); padding: 4px 8px 4px 0; }
+  #terms td { padding: 4px 8px 4px 0; }
   #terms input { width: 100%; }
-  #settings button { font: inherit; background: #222632; color: var(--text); border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
-  #settings h2 { font-size: 16px; margin: 14px 0 6px; }
-  #settings details { margin: 10px 0; }
-  #settings summary { cursor: pointer; padding: 6px 0; }
+  #terms button { width: 36px; padding: 0; }
   #checks { list-style: none; padding: 0; margin: 8px 0; }
-  #checks li { padding: 3px 0; }
-  #settings textarea { width: 100%; min-height: 160px; font: 14px ui-monospace, Menlo, monospace;
-    background: #11141a; color: var(--text); border: 1px solid #333847; border-radius: 8px; padding: 8px; }
-  #settings label { display: inline-flex; gap: 6px; align-items: center; margin-right: 18px; vertical-align: middle; }
-  .hint { color: var(--muted); margin: 6px 0; }
+  #checks li { display: flex; gap: 8px; padding: 4px 0; }
+  #checks .ico { margin-top: 2px; }
+  #checks .ok .ico { color: var(--ok); }
+  #checks .warn .ico { color: var(--warn); }
+  #checks .alert .ico { color: var(--err); }
+  .hint { color: var(--muted); font-weight: 400; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---------- lectura ---------- */
   main { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-  #source { flex: 0 0 auto; max-height: 24vh; overflow: hidden; padding: 10px 18px;
+  #source { flex: 0 0 auto; max-height: 24vh; overflow: hidden; padding: 12px 24px;
     color: var(--muted); font-size: calc(var(--fs) * 0.45); line-height: 1.35;
     border-bottom: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; }
-  #source .now { color: #c9ccd2; }
+  #source:empty { display: none; }
+  #source .now { color: #c9c9cd; }
   #targetWrap { flex: 1; position: relative; min-height: 0; display: flex; }
-  #target { flex: 1; min-width: 0; overflow-y: auto; padding: 0 22px; font-size: var(--fs); line-height: 1.35; }
+  #target { flex: 1; min-width: 0; overflow-y: auto; padding: 0 24px; font-size: var(--fs); line-height: 1.35; }
   #target::before { content: ""; display: block; height: var(--pad-top, 16px); }
   #target::after { content: ""; display: block; height: var(--pad-bottom, 60vh); }
+  .seg { margin: 0 0 .35em; }
   .seg.now { color: #fff; }
-  .w-cur { background: rgba(78,161,255,.28); border-radius: 4px; box-shadow: 0 0 0 2px rgba(78,161,255,.28); }
-  /* Línea guía de lectura */
+  .seg.old { opacity: .5; }
+  .seg.interim { color: var(--soft); }
+  .seg.untranslated { color: #f5cf96; }
+  .seg .mark { font-size: .45em; vertical-align: middle; margin-right: .5em; padding: 4px 8px; border-radius: 6px;
+    background: var(--tint); color: #f5cf96; white-space: nowrap; }
+  .w-cur { background: var(--tint); border-radius: 4px; box-shadow: 0 0 0 2px var(--tint); }
+  .empty { color: var(--soft); font-size: 22px; }
+  /* Línea guía de lectura: la firma de la página, el único ámbar mientras se lee */
   #guide { position: absolute; left: 0; right: 0; top: var(--guide, 45%); height: 0; pointer-events: none;
-    border-top: 3px solid rgba(255,176,32,.85); z-index: 2; }
+    border-top: 2px solid var(--accent); z-index: 2; }
   #guide.hidden { display: none; }
   #guide::before { content: ""; position: absolute; left: 0; right: 0; top: calc(-1 * var(--fs) * 1.45);
-    height: calc(var(--fs) * 1.45); background: rgba(255,176,32,.07); }
-  #guideHandle { position: absolute; right: 6px; top: -14px; width: 28px; height: 28px; border-radius: 50%;
-    background: var(--warn); color: #000; font-size: 16px; line-height: 28px; text-align: center;
-    pointer-events: auto; cursor: ns-resize; user-select: none; }
-  #ideaPanel { display: none; flex: 0 0 auto; max-height: 30vh; overflow: hidden; padding: 10px 22px;
-    border-bottom: 1px solid var(--line); background: #13171f; flex-direction: column; justify-content: flex-end; }
+    height: calc(var(--fs) * 1.45); background: rgba(240,166,58,.06); }
+  #guideHandle { position: absolute; right: 8px; top: -15px; width: 28px; height: 28px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent);
+    pointer-events: auto; cursor: ns-resize; user-select: none; touch-action: none; }
+  #ideaPanel { display: none; flex: 0 0 auto; max-height: 30vh; overflow: hidden; padding: 12px 24px;
+    border-bottom: 1px solid var(--line); background: var(--panel); flex-direction: column; justify-content: flex-end; }
   body.view-both #ideaPanel { display: flex; }
-  body.view-ideas #ideaPanel { display: flex; flex: 1; max-height: none; padding: 20px 28px; }
+  body.view-ideas #ideaPanel { display: flex; flex: 1; max-height: none; padding: 24px; }
   body.view-ideas #targetWrap { display: none; }
-  .idea { font-size: calc(var(--fs) * 0.6); line-height: 1.3; color: var(--muted); margin: 2px 0; }
-  .idea.now { color: #ffe7b0; }
+  .idea { font-size: calc(var(--fs) * 0.6); line-height: 1.3; color: var(--muted); margin: 4px 0; }
+  .idea.now { color: var(--text); }
+  .idea.wait { color: var(--muted); }
   body.view-ideas .idea { font-size: var(--fs); margin: 0 0 .4em; }
-  .idea .ms { font-size: 12px; color: var(--muted); margin-left: 8px; }
-  .idea.wait { font-style: italic; }
-  #readbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 6px 12px;
-    background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
-  #readbar input[type=range] { width: 160px; vertical-align: middle; }
-  #readbar label { display: inline-flex; gap: 6px; align-items: center; }
-  #readbar select { font: inherit; background: #222632; color: var(--text); border: 1px solid #333847;
-    border-radius: 8px; padding: 4px 8px; }
-  #readbar button { font: inherit; background: #222632; color: var(--text); border: 1px solid #333847;
-    border-radius: 8px; padding: 4px 10px; }
-  #catchup.behind { background: var(--warn); border-color: var(--warn); color: #000; font-weight: 600; }
-  .seg { margin: 0 0 .35em; }
-  .seg.old { opacity: .5; }
-  .seg.pending { color: var(--muted); font-style: italic; }
-  .interim { color: var(--muted); }
-  .empty { color: var(--muted); font-size: 22px; }
-  #linkbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
-    background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
-  #linkbar input[type=url] { flex: 1; min-width: 240px; font: inherit; background: #11141a; color: var(--text);
-    border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
-  #linkbar a { color: var(--accent); text-decoration: none; }
-  #linkbar label { display: inline-flex; gap: 6px; align-items: center; }
-  #saveWrap.disabled { opacity: .45; }
-  #linkbar select, #linkbar button { font: inherit; background: #222632; color: var(--text);
-    border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
+  .idea .ms { font-size: 12px; color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- vídeo al lado ---------- */
   #layout { flex: 1; display: flex; min-height: 0; }
   #videoPane { display: none; flex: 0 0 var(--video-w, 45%); background: #000; border-right: 1px solid var(--line);
     flex-direction: column; min-width: 200px; }
   #layout.with-video #videoPane { display: flex; }
   #videoPane iframe { flex: 1; width: 100%; border: 0; }
-  #videoPane .hint { padding: 6px 10px; font-size: 12px; margin: 0; }
-  #splitter { display: none; flex: 0 0 6px; cursor: col-resize; background: var(--line); }
+  #videoPane .hint { padding: 8px 12px; font-size: 12px; line-height: 16px; margin: 0; }
+  #splitter { display: none; flex: 0 0 8px; cursor: col-resize; background: var(--raised); touch-action: none; }
   #layout.with-video #splitter { display: block; }
   @media (max-width: 800px) {
     #layout.with-video { flex-direction: column; }
@@ -139,20 +178,36 @@
 </style>
 </head>
 <body>
+<!-- Iconos de lucide (licencia ISC), dentro de la página para que funcione sin internet -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 7h10v10M7 17 17 7"/></symbol>
+  <symbol id="i-updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+</svg>
 <header>
   <h1 class="sr">Apuntador de interpretación</h1>
   <select id="srcLang" class="cfg" title="Idioma del predicador" aria-label="Idioma del predicador"></select>
-  <button id="swap" class="cfg" title="Invertir idiomas" aria-label="Invertir idiomas">⇄</button>
+  <button id="swap" class="cfg" title="Invertir idiomas" aria-label="Invertir idiomas"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg></button>
   <select id="tgtLang" class="cfg" title="Idioma de la traducción" aria-label="Idioma de la traducción"></select>
-  <button id="toggle">▶ Empezar</button>
+  <button id="toggle"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Empezar</button>
   <button id="clear" class="cfg" title="Borrar pantalla">Borrar</button>
   <button id="smaller" title="Letra más pequeña" aria-label="Letra más pequeña">A−</button>
   <button id="bigger" title="Letra más grande" aria-label="Letra más grande">A+</button>
   <button id="catchup" title="Mostrar de golpe todo lo pendiente (tecla Fin)">Al día</button>
-  <button id="fullscreen" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
+  <button id="fullscreen" title="Pantalla completa" aria-label="Pantalla completa"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button>
   <button id="export" class="cfg" title="Descargar transcripción">Descargar</button>
   <button id="openSettings" aria-expanded="false" aria-controls="settings">Ajustes</button>
-  <span id="recChip" class="chip" hidden>● Guardando el audio</span>
+  <span id="recChip" class="chip" hidden><span class="dot"></span>Guardando el audio</span>
   <span id="roomChip" class="chip" hidden title="Móviles conectados"></span>
   <span id="status" role="status"><span class="dot"></span><span id="statusText">Listo</span></span>
 </header>
@@ -168,7 +223,7 @@
     <thead><tr><th scope="col">Cuando se diga…</th><th scope="col">…escribir</th><th><span class="sr">Quitar</span></th></tr></thead>
     <tbody></tbody>
   </table>
-  <p><button id="addTerm">+ Añadir término</button></p>
+  <p><button id="addTerm"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Añadir término</button></p>
   <p>
     <label><input type="checkbox" id="useBuiltin" checked> Usar el glosario bíblico incorporado (libros, nombres y términos de iglesia)</label>
     <span class="hint" id="glossaryInfo"></span>
@@ -183,26 +238,26 @@
   <h2>Avanzado</h2>
   <p>
     <label><input type="checkbox" id="liveInterim" checked> Traducir mientras habla (más rápido; el texto gris puede cambiar)</label>
-    <label>Cada <input type="number" id="interimMs" min="150" max="3000" step="50" style="width:80px"> ms</label>
+    <label>Cada <input type="number" id="interimMs" min="150" max="3000" step="50"> ms</label>
   </p>
   <p>
-    <label>Dirección del servidor: <input type="text" id="whisperUrl" style="width:280px"></label>
+    <label>Dirección del servidor: <input type="text" id="whisperUrl"></label>
     <span class="hint">Normalmente no hay que tocarla. El servidor se arranca con <code>npm start</code>.</span>
   </p>
 </section>
 <div id="linkbar" class="cfg">
-  <input type="url" id="streamUrl" aria-label="Enlace de la transmisión en vivo" placeholder="Enlace de la transmisión en vivo (YouTube u otro) — opcional">
+  <input type="url" id="streamUrl" aria-label="Enlace de la transmisión en vivo" placeholder="Enlace de la transmisión en vivo (opcional)">
   <button id="openStream">Mostrar al lado</button>
-  <button id="closeStream" title="Quitar el video" aria-label="Quitar el video">✕</button>
+  <button id="closeStream" title="Quitar el video" aria-label="Quitar el video"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
   <label>Voz:
   <select id="engine" title="Motor de reconocimiento de voz">
     <option value="whisper">En este ordenador (Whisper, privado)</option>
     <option value="chrome">Chrome (envía el audio a Google)</option>
   </select></label>
   <label id="saveWrap" title="Guarda en este Mac el audio y el texto de cada frase para corregirlos y entrenar el modelo (solo motor Whisper)">
-    <input type="checkbox" id="saveTraining"> 💾 Guardar para entrenamiento <b id="savedInfo"></b></label>
-  <a href="/corregir" target="_blank" id="corregirLink" title="Abrir la herramienta para corregir transcripciones">Corregir ↗</a>
-  <a href="/sala" target="_blank" id="salaLink" title="Código QR y PIN para que los oyentes sigan la prédica en su móvil">📱 Sala <b id="roomInfo"></b></a>
+    <input type="checkbox" id="saveTraining"> Guardar para entrenamiento <b id="savedInfo"></b></label>
+  <a href="/corregir" target="_blank" id="corregirLink" title="Abrir la herramienta para corregir transcripciones">Corregir<svg class="ico" aria-hidden="true"><use href="#i-out"/></svg></a>
+  <a href="/sala" target="_blank" id="salaLink" title="Código QR y PIN para que los oyentes sigan la prédica en su móvil"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>Sala <b id="roomInfo"></b></a>
   <label>Audio:
   <select id="audioSource">
     <option value="tab">De la transmisión (esta pestaña)</option>
@@ -217,12 +272,12 @@
     <input type="checkbox" id="autoCatch"> Acelerar si me retraso</label>
   <label><input type="checkbox" id="guideOn"> Línea guía</label>
   <label title="Altura de la línea guía">Altura:
-    <input type="range" id="guidePos" min="15" max="85" step="1" style="width:110px"></label>
+    <input type="range" id="guidePos" min="15" max="85" step="1"></label>
   <label title="«Idea»: un modelo de lenguaje local resume en una frase lo que se está diciendo (necesita Ollama)">Ver:
     <select id="viewMode">
       <option value="literal">Traducción</option>
-      <option value="both">Traducción + 💡 idea</option>
-      <option value="ideas">Solo 💡 ideas</option>
+      <option value="both">Traducción e idea</option>
+      <option value="ideas">Solo ideas</option>
     </select></label>
 </div>
 <div id="layout">
@@ -237,7 +292,7 @@
     <div id="ideaPanel"></div>
     <div id="targetWrap">
       <div id="target"><p class="empty">Pega el enlace de la transmisión (opcional), pulsa «Empezar» y la traducción aparecerá aquí en tiempo real.</p></div>
-      <div id="guide"><div id="guideHandle" title="Arrastra para mover la línea">↕</div></div>
+      <div id="guide"><div id="guideHandle" title="Arrastra para mover la línea"><svg class="ico" aria-hidden="true"><use href="#i-updown"/></svg></div></div>
     </div>
   </main>
 </div>
@@ -277,6 +332,7 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const icon = (n) => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
   const el = {
     src: $("srcLang"), tgt: $("tgtLang"), swap: $("swap"), toggle: $("toggle"), clear: $("clear"),
     smaller: $("smaller"), bigger: $("bigger"), fullscreen: $("fullscreen"), exportBtn: $("export"),
@@ -360,6 +416,7 @@
     el.banner.classList.toggle("show", Boolean(text));
     el.banner.classList.toggle("alert", alert);
     state.alerting = alert;
+    if (text) el.banner.insertAdjacentHTML("afterbegin", icon(alert ? "warn" : "info"));
     if (text && action) {
       const b = document.createElement("button");
       b.textContent = action;
@@ -590,7 +647,7 @@
       const td = document.createElement("td"); td.append(input); tr.append(td);
     }
     const del = document.createElement("button");
-    del.textContent = "✕"; del.title = "Quitar este término"; del.setAttribute("aria-label", "Quitar este término");
+    del.innerHTML = icon("x"); del.title = "Quitar este término"; del.setAttribute("aria-label", "Quitar este término");
     del.addEventListener("click", () => { tr.remove(); saveTerms(); if (!el.terms.rows.length) termRow(); el.addTerm.focus(); });
     const td = document.createElement("td"); td.append(del); tr.append(td);
     el.terms.append(tr);
@@ -729,9 +786,9 @@
   function renderIdeas() {
     const items = idea.items.slice(el.viewMode.value === "ideas" ? -12 : -3);
     el.ideaPanel.innerHTML = items.map((it, i) =>
-      `<div class="idea${i === items.length - 1 ? " now" : ""}${it.wait ? " wait" : ""}">💡 ${escapeHtml(it.text)}` +
+      `<div class="idea${i === items.length - 1 ? " now" : ""}${it.wait ? " wait" : ""}">${escapeHtml(it.text)}` +
       (it.ms ? `<span class="ms">${(it.ms / 1000).toFixed(1)} s</span>` : "") + "</div>").join("") +
-      (idea.paused ? `<div class="idea wait">⏸ Ideas en pausa: el Mac va justo y la transcripción tiene prioridad. Se reanudan solas.</div>` : "");
+      (idea.paused ? `<div class="idea wait">Ideas en pausa: el Mac va justo y la transcripción tiene prioridad. Se reanudan solas.</div>` : "");
   }
   // La idea se pide con el original (con glosario) y la traducción literal: al modelo pequeño
   // le resulta mucho más fácil condensar en español que entender y traducir a la vez.
@@ -870,7 +927,7 @@
       applyServerTranslation(m);
     } else if (m.type === "room") {
       $("roomInfo").textContent = m.listeners ? `(${m.listeners})` : "";
-      el.roomChip.textContent = `📱 ${m.listeners}`;
+      el.roomChip.innerHTML = icon("phone") + Number(m.listeners);
       el.roomChip.hidden = !m.listeners;
     } else if (m.type === "config_ok") {
       onConfigOk(m);
@@ -1096,7 +1153,7 @@
 
     state.running = true;
     el.toggle.disabled = false;
-    el.toggle.textContent = "■ Parar";
+    el.toggle.innerHTML = icon("stop") + "Parar";
     el.toggle.classList.add("running");
     document.body.classList.add("directo");
     padToGuide();
@@ -1133,7 +1190,7 @@
     if (state.interimSrc) commitFinal(state.interimSrc);
     if (state.wakeLock) { state.wakeLock.release().catch(() => {}); state.wakeLock = null; }
     el.toggle.disabled = false;
-    el.toggle.textContent = "▶ Empezar";
+    el.toggle.innerHTML = icon("play") + "Empezar";
     el.toggle.classList.remove("running");
     setStatus("", "Detenido");
   }
@@ -1425,8 +1482,8 @@
     const [mic, srv] = await Promise.all([micCheck(),
       fetch(serverBase() + "/api/comprobar", { cache: "no-store" }).then((r) => r.json())
         .catch(() => ({ checks: [{ level: "alert", text: "El servidor no responde: arráncalo con «npm start»" }] }))]);
-    const icon = { ok: "✅", warn: "⚠️", alert: "❌" };
-    el.checks.innerHTML = [mic, ...srv.checks].map((c) => `<li>${icon[c.level]} ${escapeHtml(c.text)}</li>`).join("");
+    const look = { ok: ["check", "Bien"], warn: ["warn", "Aviso"], alert: ["error", "Error"] };
+    el.checks.innerHTML = [mic, ...srv.checks].map((c) => `<li class="${c.level}">${icon(look[c.level][0])}<span><span class="sr">${look[c.level][1]}: </span>${escapeHtml(c.text)}</span></li>`).join("");
     el.runCheck.disabled = false;
   }
 

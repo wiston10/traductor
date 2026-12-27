@@ -7,7 +7,7 @@ Compara motores de Whisper en ESTE Mac con el MISMO audio: cuánto tarda cada fr
 
 Audio que usa, por orden:
   1. --audio <archivo>  (WAV, M4A, MP3… se convierte solo)
-  2. frases guardadas con «💾 Guardar para entrenamiento» (training-data/)
+  2. frases guardadas con «Guardar para entrenamiento» (training-data/)
   3. si no hay nada: frases de prédica en alemán leídas por la voz del Mac (comando «say»).
      Sirve para medir la VELOCIDAD; para el acierto con suizo alemán hace falta audio real.
 
@@ -165,7 +165,7 @@ def main() -> None:
         clips = clips_from_training(args.clips) or clips_from_say()
     if not clips:
         raise SystemExit("No hay audio para probar. Usa --audio grabacion.m4a, o guarda frases con "
-                         "«💾 Guardar para entrenamiento» en el apuntador.")
+                         "«Guardar para entrenamiento» en el apuntador.")
     print(f"{len(clips)} trozos de audio ({sum(len(c) for c in clips) / SR:.0f} s en total)\n")
 
     # (nombre, motor, modelo, contexto de audio)

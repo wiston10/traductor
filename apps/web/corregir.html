@@ -6,88 +6,135 @@
 <title>Corregir transcripciones</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#f2f2f2; --muted:#8a8f98;
-    --accent:#4ea1ff; --ok:#3ddc84; --warn:#ffb020; --err:#ff5c5c; }
+  :root {
+    color-scheme: dark;
+    --bg: #141415; --panel: #19191b; --raised: #232325; --hover: #2c2c2f; --field: #0f0f10;
+    --line: rgba(237,237,237,.08); --edge: rgba(237,237,237,.14);
+    --text: #ededed; --soft: #a1a1a6; --muted: #8e8e94;
+    --accent: #f0a63a; --on-accent: #1a1205; --tint: rgba(240,166,58,.2);
+    --warn: #f0a63a; --err: #f0686c; --ok: #4cc38a; --errbg: #4a1d1f;
+    --ease: cubic-bezier(.22,1,.36,1);
+  }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   body { display: flex; flex-direction: column; }
-  header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--panel);
-    border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  header h1 { font-size: 18px; margin: 0; }
-  header .total { margin-left: auto; color: var(--muted); font-size: 14px; }
-  a { color: var(--accent); }
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+  /* Todos los controles: misma altura, mismo borde */
+  button, select, input[type=text], input[type=url], input[type=number] { font: inherit; font-size: 14px; height: 36px;
+    color: var(--text); border: 1px solid var(--edge); border-radius: 8px; padding: 0 12px; }
+  button, select { background-color: var(--raised); cursor: pointer; }
+  input[type=text], input[type=url], input[type=number], textarea { background: var(--field); }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
+  button:hover:not(:disabled), select:hover { background-color: var(--hover); }
+  button:disabled { opacity: .5; cursor: default; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+  input[type=range] { accent-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  a { color: var(--text); text-decoration-color: var(--muted); text-underline-offset: 3px; }
+  label { display: inline-flex; align-items: center; gap: 8px; }
+  header { display: flex; gap: 16px; align-items: center; min-height: 56px; padding: 8px 16px; background: var(--panel);
+    border-bottom: 1px solid var(--line); flex-wrap: wrap; font-size: 14px; }
+  header h1 { font-size: 16px; font-weight: 500; margin: 0; }
+  header a { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); text-decoration: none; }
+  header a:hover { color: var(--text); }
+  header .total { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
   #layout { flex: 1; display: flex; min-height: 0; }
-  #sessions { width: 300px; border-right: 1px solid var(--line); overflow-y: auto; background: #12151b; }
-  .sess { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .sess:hover { background: #1a1e27; }
-  .sess.active { background: #1d2533; border-left: 3px solid var(--accent); }
-  .sess .name { font-weight: 600; }
-  .sess .meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  .bar { height: 5px; background: #262a33; border-radius: 3px; margin-top: 6px; overflow: hidden; }
-  .bar > div { height: 100%; background: var(--ok); }
-  .tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: middle; }
-  .tag.train { background: #1f3a2a; color: var(--ok); }
-  .tag.test { background: #3a2f12; color: var(--warn); }
+  #sessions { width: 280px; flex: none; border-right: 1px solid var(--line); overflow-y: auto; padding: 8px; background: var(--field); }
+  .sess { padding: 12px; border-radius: 8px; cursor: pointer; }
+  .sess + .sess { margin-top: 4px; }
+  .sess:hover { background: var(--panel); }
+  .sess.active { background: var(--raised); }
+  .sess .name { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .sess .meta { color: var(--soft); font-size: 13px; line-height: 20px; }
+  .bar { height: 4px; background: var(--edge); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--soft); }
+  .sess.active .bar > div { background: var(--accent); }
+  .tag { margin-left: auto; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--muted); }
+  .tag.test { color: var(--accent); }
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  #empty { padding: 40px; color: var(--muted); font-size: 16px; line-height: 1.6; max-width: 720px; }
+  #empty { padding: 48px 32px; color: var(--soft); font-size: 16px; line-height: 24px; max-width: 720px; }
+  #empty p { margin: 0 0 12px; }
+  #empty b { color: var(--text); font-weight: 500; }
   #editor { display: none; flex-direction: column; flex: 1; min-height: 0; }
-  #sessbar { display: flex; gap: 12px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line);
-    flex-wrap: wrap; font-size: 14px; }
+  #sessbar { display: flex; gap: 12px; align-items: center; padding: 8px 24px; border-bottom: 1px solid var(--line);
+    flex-wrap: wrap; font-size: 14px; color: var(--soft); }
   #sessbar input[type=text] { flex: 1; min-width: 200px; }
-  input[type=text], select, textarea, button { font: inherit; color: var(--text); background: #11141a;
-    border: 1px solid #333847; border-radius: 8px; padding: 6px 10px; }
-  button { background: #222632; cursor: pointer; }
-  #current { padding: 18px; border-bottom: 1px solid var(--line); }
-  #current .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-  #current .auto { color: var(--muted); font-size: 15px; margin: 8px 0; }
-  #current .auto b { color: #c9ccd2; font-weight: normal; }
-  #text { width: 100%; font-size: 22px; line-height: 1.4; min-height: 90px; resize: vertical; }
-  #text.changed { border-color: var(--warn); }
-  .btn-ok { background: var(--ok); border-color: var(--ok); color: #000; font-weight: 700; }
-  .btn-save { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 700; }
-  .btn-del { border-color: var(--err); color: var(--err); }
-  kbd { font-size: 12px; background: #11141a; border: 1px solid #4a5164; border-radius: 4px; padding: 1px 5px; color: #f2f2f2; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-  input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); vertical-align: middle; }
-  #delSess.sure { background: var(--err); color: #000; }
-  .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
-  #list { flex: 1; overflow-y: auto; padding: 6px 0; }
-  .item { display: flex; gap: 10px; padding: 7px 18px; cursor: pointer; font-size: 15px; align-items: baseline; }
-  .item:hover { background: #161a22; }
-  .item.active { background: #1d2533; }
-  .item .st { width: 18px; text-align: center; flex: 0 0 auto; }
-  .item .num { color: var(--muted); font-size: 12px; width: 96px; flex: 0 0 auto; white-space: nowrap; }
+  #current { padding: 24px; border-bottom: 1px solid var(--line); }
+  #current .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #pos { margin-left: 8px; font-variant-numeric: tabular-nums; }
+  #current .auto { color: var(--muted); font-size: 14px; line-height: 20px; margin: 16px 0 8px; }
+  #current .auto b { color: var(--soft); font-weight: 400; }
+  #text { display: block; width: 100%; font: inherit; font-size: 22px; line-height: 32px; min-height: 96px; resize: vertical;
+    margin-bottom: 12px; padding: 12px 16px; color: var(--text); border: 1px solid var(--edge); border-radius: 8px; }
+  /* El foco casi siempre está aquí: su marco es neutro para que el ámbar signifique «cambiado» */
+  #text:focus-visible { outline: 2px solid rgba(237,237,237,.3); outline-offset: 2px; }
+  #text.changed { border-color: var(--accent); }
+  .btn-ok { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .btn-ok:hover:not(:disabled) { background: #f6b758; }
+  .btn-del { color: var(--err); }
+  #delSess.sure { background: var(--err); border-color: var(--err); color: #1c0808; }
+  #prevBtn { margin-left: 16px; }
+  kbd { font: 12px/16px ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--edge);
+    border-radius: 4px; padding: 0 4px; color: var(--soft); }
+  .btn-ok kbd { background: rgba(26,18,5,.12); border-color: rgba(26,18,5,.3); color: var(--on-accent); }
+  .hint { color: var(--muted); font-size: 13px; line-height: 20px; }
+  #current p.hint { margin: 16px 0 0; max-width: 88ch; }
+  .hint b { color: var(--soft); font-weight: 500; }
+  #list { flex: 1; overflow-y: auto; padding: 8px 12px; }
+  #list:focus-visible { outline-offset: -2px; }
+  .item { display: flex; gap: 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 15px; line-height: 20px; }
+  .item:hover { background: var(--panel); }
+  .item.active { background: var(--raised); }
+  .item .st { width: 16px; flex: none; color: var(--muted); }
+  .item.ok .st, .item.corrected .st { color: var(--ok); }
+  .item .num { color: var(--muted); font-size: 12px; width: 96px; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .item.discarded .tx { color: var(--muted); text-decoration: line-through; }
-  .item.pending .tx { color: #c9ccd2; }
+  .item.pending .tx { color: #c9c9cd; }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--hover);
+    border: 1px solid var(--edge); padding: 8px 16px; border-radius: 8px; font-size: 14px; line-height: 20px; display: none; }
+  #toast.show { display: block; }
+  #toast.err { background: var(--errbg); }
   @media (max-width: 800px) {
     html, body { height: auto; }
     #layout, #editor { flex-direction: column; }
     #sessions { width: auto; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
     #list { max-height: 50vh; }
-    .item { padding: 12px 14px; flex-wrap: wrap; }
-    #current { padding: 14px; }
+    .item { padding: 12px; flex-wrap: wrap; }
+    #current { padding: 16px; }
+    #sessbar { padding: 8px 16px; }
     kbd { display: none; }
     header .total { margin-left: 0; flex-basis: 100%; }
   }
-  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #2a2f3a;
-    padding: 8px 16px; border-radius: 8px; font-size: 14px; display: none; }
-  #toast.show { display: block; }
-  #toast.err { background: #5a1e1e; }
 </style>
 </head>
 <body>
+<!-- Iconos de lucide (licencia ISC), dentro de la página para que funcione sin internet -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.17 6.81a1 1 0 0 0-3.98-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></symbol>
+</svg>
 <header>
   <h1>Corregir transcripciones</h1>
-  <a href="/">← Volver al apuntador</a>
+  <a href="/"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>Volver al apuntador</a>
   <span class="total" id="total"></span>
 </header>
 <div id="layout">
   <nav id="sessions" aria-label="Sesiones guardadas"></nav>
   <main>
     <div id="empty">
-      <p><b>Todavía no hay frases guardadas.</b></p>
-      <p>En el apuntador, elige el motor <b>Whisper</b> y activa <b>💾 Guardar para entrenamiento</b>
+      <p><b>Todavía no hay frases guardadas</b></p>
+      <p>En el apuntador, elige el motor <b>Whisper</b> y activa <b>Guardar para entrenamiento</b>
         (con permiso de quien predica). Cada frase se guarda con su audio y aparecerá aquí para corregirla.</p>
     </div>
     <div id="editor">
@@ -103,7 +150,7 @@
       </div>
       <div id="current">
         <div class="row">
-          <button id="play" title="Repetir audio (Alt+R)">▶ Escuchar <kbd>Alt+R</kbd></button>
+          <button id="play" title="Repetir audio (Alt+R)"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Escuchar <kbd>Alt+R</kbd></button>
           <select id="speed" aria-label="Velocidad del audio" title="Velocidad del audio">
             <option value="0.75">0,75×</option><option value="0.9">0,9×</option>
             <option value="1" selected>1×</option><option value="1.25">1,25×</option>
@@ -112,12 +159,12 @@
         </div>
         <div class="auto">Whisper escribió: <b id="auto"></b></div>
         <textarea id="text" spellcheck="false" lang="de" aria-label="Texto corregido, en alemán estándar"></textarea>
-        <div class="row" style="margin-top:10px">
-          <button class="btn-ok" id="okBtn">✓ Correcto / Guardar y siguiente <kbd>Enter</kbd></button>
-          <button class="btn-del" id="delBtn" title="Música, ruido, no se entiende, otro idioma">✕ Descartar <kbd>Alt+D</kbd></button>
-          <button id="undoBtn" title="Deshacer la última decisión (guardar o descartar)" disabled>↶ Deshacer <kbd>Alt+Z</kbd></button>
-          <button id="prevBtn" title="Frase anterior" aria-label="Frase anterior">↑ <kbd>Alt+↑</kbd></button>
-          <button id="nextBtn" title="Frase siguiente sin guardar" aria-label="Frase siguiente sin guardar">↓ <kbd>Alt+↓</kbd></button>
+        <div class="row">
+          <button class="btn-ok" id="okBtn"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Guardar y siguiente <kbd>Enter</kbd></button>
+          <button class="btn-del" id="delBtn" title="Música, ruido, no se entiende, otro idioma"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg>Descartar <kbd>Alt+D</kbd></button>
+          <button id="undoBtn" title="Deshacer la última decisión (guardar o descartar)" disabled><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>Deshacer <kbd>Alt+Z</kbd></button>
+          <button id="prevBtn" title="Frase anterior" aria-label="Frase anterior"><svg class="ico" aria-hidden="true"><use href="#i-up"/></svg><kbd>Alt+↑</kbd></button>
+          <button id="nextBtn" title="Frase siguiente sin guardar" aria-label="Frase siguiente sin guardar"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg><kbd>Alt+↓</kbd></button>
         </div>
         <p class="hint">Escribe en <b>alemán estándar</b> lo que se dice (no el dialecto), con mayúsculas y puntuación normales.
           Nombres bíblicos en su forma alemana (Johannes, Jesaja). Si una palabra no se entiende, descarta la frase:
@@ -138,7 +185,10 @@
     purpose: $("purpose"), note: $("note"), onlyPending: $("onlyPending"), play: $("play"), speed: $("speed"),
     pos: $("pos"), auto: $("auto"), text: $("text"), okBtn: $("okBtn"), delBtn: $("delBtn"),
     undoBtn: $("undoBtn"), delSess: $("delSess"), prevBtn: $("prevBtn"), nextBtn: $("nextBtn"), list: $("list"), toast: $("toast"), audio: $("audio") };
-  const ICON = { pending: "○", ok: "✓", corrected: "✎", discarded: "✕" };
+  const icon = (n) => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+  const ICON = { pending: icon("circle"), ok: icon("check"), corrected: icon("pencil"), discarded: icon("x") };
+  const NAME = { pending: "pendiente", ok: "correcta", corrected: "corregida", discarded: "descartada" };
+  const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
   let sessions = [], session = null, idx = 0;
   const undo = [];                     // últimas decisiones: {sid, seg, text, status} como estaban antes
 
@@ -159,16 +209,17 @@
     sessions = await api("/api/sessions");
     const fmt = (min) => (min >= 60 ? `${(min / 60).toFixed(1)} h` : `${min.toFixed(1)} min`);
     const sum = (f) => sessions.filter(f).reduce((a, s) => a + s.minutes_done, 0);
-    el.total.textContent = `Corregido: ${fmt(sum(() => true))} — entrenamiento ${fmt(sum((s) => s.purpose === "train"))}` +
-      ` · prueba ${fmt(sum((s) => s.purpose === "test"))}  (objetivo: 20 h)`;
+    el.total.textContent = `Corregido: ${fmt(sum(() => true))} · entrenamiento ${fmt(sum((s) => s.purpose === "train"))}` +
+      ` · prueba ${fmt(sum((s) => s.purpose === "test"))} · objetivo 20 h`;
     el.sessions.innerHTML = sessions.map((s) => {
       const pct = s.segments ? Math.round(((s.done + s.discarded) / s.segments) * 100) : 0;
       const [d, t] = s.id.split("_");
       return `<div class="sess${session && session.id === s.id ? " active" : ""}" data-id="${s.id}" role="button" tabindex="0">
         <div class="name">${esc(d.split("-").reverse().join("."))} ${t.slice(0, 2)}:${t.slice(2, 4)}
-          <span class="tag ${s.purpose}">${s.purpose === "test" ? "prueba" : "entren."}</span></div>
+          <span class="tag ${s.purpose}">${s.purpose === "test" ? "prueba" : "entrenamiento"}</span></div>
         <div class="meta">${esc(s.note || "sin nota")}</div>
-        <div class="meta">${s.done} ✓ · ${s.pending} pendientes · ${s.discarded} ✕ · ${s.minutes_total} min · ${s.age_days === 0 ? "hoy" : `hace ${s.age_days} ${s.age_days === 1 ? "día" : "días"}`}</div>
+        <div class="meta">${count(s.done, "hecha")} · ${count(s.pending, "pendiente")}${s.discarded ? ` · ${count(s.discarded, "descartada")}` : ""}</div>
+        <div class="meta">${s.minutes_total} min · ${s.age_days === 0 ? "hoy" : `hace ${s.age_days} ${s.age_days === 1 ? "día" : "días"}`}</div>
         <div class="bar"><div style="width:${pct}%"></div></div></div>`;
     }).join("");
     const has = sessions.length > 0;
@@ -236,7 +287,7 @@
   function renderList() {
     el.list.innerHTML = session.items.map((s, i) =>
       `<div class="item ${s.status}${i === idx ? " active" : ""}" data-i="${i}" id="f${i}" role="option" aria-selected="${i === idx}">
-        <span class="st">${ICON[s.status]}</span><span class="num">${s.id} · ${s.duration.toFixed(1)}s</span>
+        <span class="st" title="${NAME[s.status]}">${ICON[s.status]}</span><span class="num">${s.id} · ${s.duration.toFixed(1)}s</span>
         <span class="tx">${esc(s.text)}</span></div>`).join("");
     el.list.setAttribute("aria-activedescendant", `f${idx}`);
     const a = el.list.querySelector(".item.active"); if (a) a.scrollIntoView({ block: "nearest" });
@@ -266,8 +317,7 @@
   }
   function renderPos() {
     const s = session.items[idx];
-    const name = { pending: "pendiente", ok: "correcta", corrected: "corregida", discarded: "descartada" }[s.status];
-    el.pos.textContent = `Frase ${idx + 1} de ${session.items.length} · ${ICON[s.status]} ${name}`;
+    el.pos.textContent = `Frase ${idx + 1} de ${session.items.length} · ${NAME[s.status]}`;
   }
   function play() {
     const s = session.items[idx];
@@ -295,10 +345,10 @@
       if (undo.length > 50) undo.shift();
       el.undoBtn.disabled = false;
       session.items[idx] = rec;
-      toast(ICON[finalStatus] + " guardado");
+      toast(finalStatus === "discarded" ? "Frase descartada" : "Frase guardada");
     } catch (e) { toast("No se pudo guardar: " + e.message, true); return; }
     const n = nextIndex();
-    if (n < 0 || n >= session.items.length) { renderPos(); renderList(); toast("¡Sesión terminada! 🎉"); loadSessions(session.id); return; }
+    if (n < 0 || n >= session.items.length) { renderPos(); renderList(); toast("Sesión terminada: no quedan frases"); loadSessions(session.id); return; }
     select(n);
     if (n % 10 === 0) loadSessions(session.id);   // refrescar progreso de vez en cuando
   }
@@ -333,7 +383,7 @@
   });
 
   loadSessions().catch((e) => {
-    el.empty.innerHTML = `<p><b>No se puede conectar con el servidor.</b></p><p>Abre esta página desde
+    el.empty.innerHTML = `<p><b>No se puede conectar con el servidor</b></p><p>Abre esta página desde
       <a href="http://localhost:8765/corregir">http://localhost:8765/corregir</a> con el servidor Whisper arrancado.</p>
       <p class="hint">${esc(e.message)}</p>`;
   });

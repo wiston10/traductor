@@ -221,7 +221,7 @@ npm start -- --model turbo --language en
 
 ## Guardar frases para entrenar (fase 2)
 
-1. En el apuntador, con el motor **Whisper**, activa **💾 Guardar para entrenamiento**
+1. En el apuntador, con el motor **Whisper**, activa **Guardar para entrenamiento**
    (siempre con permiso de quien predica; se desactiva solo al recargar la página).
    Cada frase se guarda en `training-data/<fecha_hora>/` (audio WAV + texto). No va a git.
 2. Abre **http://localhost:8765/corregir**: escucha cada frase, corrige el texto en

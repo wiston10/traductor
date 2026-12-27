@@ -19,6 +19,7 @@ por eso este proyecto **no se puede vender ni ofrecer como servicio de pago** mi
 | aiohttp | Servidor local | Apache 2.0 y MIT | Sí |
 | NumPy | Cálculo con el audio | BSD-3-Clause | Sí |
 | segno | Código QR de la sala | BSD-3-Clause | Sí |
+| [lucide](https://lucide.dev) | Iconos de las páginas | ISC | Sí |
 | Glosario bíblico (`apps/web/glossary/`) | Términos fijos | Generado de Biblias de dominio público (Elberfelder 1905, Crampon 1923, ASV 1901, Reina-Valera 1909) | Sí |
 
 Si algún día hiciera falta uso comercial: Whisper general (MIT) en lugar del suizo, y
