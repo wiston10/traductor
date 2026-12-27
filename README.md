@@ -6,10 +6,11 @@ francés o inglés), en la pantalla del intérprete aparece lo que se dice y una
 automática, a un ritmo que se puede leer. El intérprete lee, corrige y habla.
 
 Además, los **oyentes** pueden seguir la prédica en su móvil, cada uno en su idioma (15 idiomas),
-escaneando un código QR (`npm run start:sala`). Más adelante (v2), también escucharla.
+escaneando un código QR (`npm run start:sala`), y **escucharla** con la voz que elija (botón **Escuchar**).
 
-No usa APIs de pago ni claves: el reconocimiento de voz y la traducción corren en el
-navegador o en el propio Mac.
+El reconocimiento de voz y la traducción pueden correr en el navegador o en el propio Mac, sin claves ni pagos.
+La sala para móviles usa además Azure (plan gratuito) para traducir y para las voces de **Escuchar**; es opcional:
+sin él, traduce el Mac y lee la voz del móvil.
 
 ## Cómo funciona
 
@@ -106,7 +107,12 @@ Licencias de los modelos (dos son solo para uso no comercial): [`AVISO_LICENCIAS
 
 - Motor **Whisper** (por defecto): el audio no sale del Mac.
 - Motor **Chrome**: el audio se envía a Google para reconocer la voz. La página lo avisa al elegirlo.
-- La traducción siempre se hace en el ordenador (NLLB en el Mac o el traductor de Chrome). 
+- La traducción se hace en el ordenador (NLLB en el Mac o el traductor de Chrome), salvo con Azure.
+- **Traductor de Azure** (`--traducir-con azure`; `Traductor.command` y `npm run start:sala` lo llevan): el **texto
+  transcrito** de la prédica se envía a Microsoft. El audio no.
+- **Voces naturales** (`--voz azure`; también en los dos): mientras alguien escucha con
+  una de ellas, el **texto traducido** se envía a Microsoft para crear el audio. La voz del predicador no se envía.
+  Con `npm run start:sala -- --voz off --traducir-con mac` no sale nada.
 - Qué se guarda en el Mac, y solo en el Mac:
   - El PIN y las últimas frases del evento, para seguir tras un reinicio (`.sala-actual.json`, solo lo
     puede leer tu usuario). Se borran con **Terminar evento** o a las 6 horas. Se desactiva con `--no-recordar-sala`.

@@ -110,11 +110,12 @@ def main() -> None:
                   "enchufado, o sin modo idea.")
     lat = [e["ms"] / 1000 for e in events if e.get("ev") == "latency"]
     if lat:
-        within = 100 * sum(1 for x in lat if x < 3.0) / len(lat)
+        goal = 3.0 + (start.get("unir") or 0)          # la espera elegida para unir frases no cuenta en contra
+        within = 100 * sum(1 for x in lat if x < goal) / len(lat)
         langs = max(e.get("langs", 0) for e in events if e.get("ev") == "latency")
         ok = "cumple" if within >= 90 else "NO cumple"
         print(f"  · Retraso hasta la traducción (fin de la frase → móviles): típico {statistics.median(lat):.1f} s, "
-              f"peor (p90) {pct(lat, 90):.1f} s · {within:.0f} % en menos de 3 s → {ok} el objetivo del 90 % "
+              f"peor (p90) {pct(lat, 90):.1f} s · {within:.0f} % en menos de {goal:.0f} s → {ok} el objetivo del 90 % "
               f"(hasta {langs} idiomas a la vez).")
     if ideas:
         if ok_all:

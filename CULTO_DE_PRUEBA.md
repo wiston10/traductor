@@ -31,6 +31,8 @@ La herramienta **no** debe ser imprescindible: si falla, nadie lo nota.
 - [ ] Objetivo: 20 móviles a la vez.
 
 ### Ensayar una avería (una vez, sin público)
+- [ ] En un iPhone y en un Android, con auriculares: tocar **Escuchar**, oír varias frases seguidas, cambiar de voz y de idioma, y
+      bloquear y desbloquear la pantalla. Apuntar qué idiomas no tienen voz.
 - [ ] Con todo en marcha, cerrar la ventana de `Traductor.command` y volver a abrirla: la página y los móviles
       deben volver solos, con el mismo PIN.
 

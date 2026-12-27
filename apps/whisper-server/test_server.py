@@ -270,6 +270,11 @@ def test_direccion_del_servidor():
 def test_semaforo():
     import health as H
     now = [1000.0]
+    slow = H.Health(clock=lambda: now[0], wait=5.0, longer=4.0)      # la espera elegida no es una avería
+    slow.delivered(17.0), slow.translated(7.0)
+    assert slow.report()["level"] == "ok"
+    slow.delivered(30.0)
+    assert slow.report()["level"] == "alert"
     h = H.Health(clock=lambda: now[0])
     assert h.report()["text"] == "Todo bien" and h.report()["level"] == "ok"
     for _ in range(10):

@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
+from sentences import split_sentences
 from model_versions import load_with_cache, quiet_transformers, revision_for
 
 log = logging.getLogger("whisper-server")
@@ -291,19 +292,21 @@ class Ct2Backend(_Backend):
 
     def translate_many(self, text: str, src: str, targets: list[str]) -> dict[str, str]:
         self.tok.src_lang = ALL_LANGUAGES[src][0]
-        source = self.tok.convert_ids_to_tokens(self.tok.encode(text))
+        # NLLB traduce oraciones: si recibe varias juntas, a veces se salta alguna. Van una a una, en el mismo lote
+        sources = [self.tok.convert_ids_to_tokens(self.tok.encode(s)) for s in split_sentences(text) or [text]]
         codes = [ALL_LANGUAGES[t][0] for t in targets]
         # Una sola llamada para todos los idiomas: se procesan juntos (lote)
         results = self.translator.translate_batch(
-            [source] * len(codes), target_prefix=[[c] for c in codes],
+            [s for _ in codes for s in sources], target_prefix=[[c] for c in codes for _ in sources],
             beam_size=self.beams, max_decoding_length=256, repetition_penalty=1.1)
-        out = {}
-        for t, code, r in zip(targets, codes, results):
+        parts: dict[str, list[str]] = {t: [] for t in targets}
+        for i, r in enumerate(results):
+            t, code = targets[i // len(sources)], codes[i // len(sources)]
             hyp = r.hypotheses[0]
             if hyp and hyp[0] == code:
                 hyp = hyp[1:]
-            out[t] = self.tok.decode(self.tok.convert_tokens_to_ids(hyp), skip_special_tokens=True).strip()
-        return out
+            parts[t].append(self.tok.decode(self.tok.convert_tokens_to_ids(hyp), skip_special_tokens=True).strip())
+        return {t: ("" if t in ("zh", "ja") else " ").join(p for p in ps if p) for t, ps in parts.items()}
 
 
 class HfBackend(_Backend):
@@ -576,7 +579,8 @@ class TranslationService:
     @property
     def state(self) -> str:
         """loading · ready · error"""
-        return self._lazy.state if self._lazy else "ready"
+        cloud = getattr(self.backend, "available", None)      # con Azure se traduce ya, sin esperar al modelo del Mac
+        return "ready" if cloud and cloud() else self._lazy.state if self._lazy else "ready"
 
     @property
     def error(self) -> str:

@@ -50,7 +50,13 @@ fija (`model_versions.py`); si ya hay uno descargado, se usa ese y no se busca n
 | `--mt-beams 2` | 1 | Traducción más lenta y quizá algo más cuidada |
 | `--whisper-timeout 15` | 15 | Si una frase tarda más, Whisper se reinicia solo y la repite |
 | `--whisper-en-hilo` | — | Whisper dentro del servidor, como antes (no se puede reiniciar solo) |
-| `--unir-frases 3` | 0 (apagado) | Une trozos hasta el punto, esperando como mucho 3 s: mejor traducción, más espera. Medir |
+| `--min-seg 5` | 0 (5 en la sala) | Una pausa antes de 5 s no corta (salvo que dure 2 s): Whisper recibe trozos más enteros |
+| `--unir-frases 5` | 0 (5 en la sala) | Construye oraciones completas (`sentences.py`): lo último espera al trozo siguiente, o 5 s (hasta 12 s si la oración está a medias y siguen hablando). `Traductor.command` y `npm run start:sala` ya lo llevan; `npm run start:sala -- --unir-frases 0` lo quita |
+| `--traducir-con azure` | mac (azure en la sala) | Traductor de Microsoft: más natural. Envía el texto de la prédica; si falla, traduce el Mac. Clave en el Llavero: cuenta `traductor`, servicio `azure-translator-key` |
+| `--traductor-region` | switzerlandwest | Región del recurso Traductor de Azure |
+| `--voz azure` | off (azure en la sala) | Voces naturales para los oyentes. Envía a Microsoft el texto traducido |
+| `--voz-region` | switzerlandnorth | Región del recurso de Voz de Azure |
+| `--voz-limite` | 480000 | Caracteres al mes; después se usa la voz del móvil |
 | `--no-recordar-sala` | — | No guardar PIN ni frases para seguir tras un reinicio |
 | `--caducidad-dias 90` | 0 (nunca) | Borrar solas las sesiones de entrenamiento más antiguas |
 | `--allow-host NOMBRE` | — | Aceptar otro nombre de servidor (detrás de un proxy) |
@@ -60,6 +66,11 @@ fija (`model_versions.py`); si ya hay uno descargado, se usa ese y no se busca n
 
 Si aparece «Whisper va lento», el Mac no da abasto: sube `--partial-every`
 o prueba un Mac más potente.
+
+**La sala para móviles prefiere frases enteras a rapidez:** `Traductor.command` y `npm run start:sala` llevan
+`--min-seg 5 --max-seg 12 --silence 0.8 --unir-frases 5`. Con 13,6 minutos de prédica real (27.12.2026) eso da 88 trozos en
+lugar de 202, y los de menos de 2 s bajan de 45 a 0: Whisper trabaja menos y la voz suena menos cortada. Para volver a lo
+rápido: `npm run start:sala -- --min-seg 0 --max-seg 6 --silence 0.5 --unir-frases 0`.
 
 ## Semáforo y averías
 Arriba a la derecha, la página dice cómo va todo. Los mismos datos, sin texto de la prédica, están en
@@ -194,6 +205,23 @@ npm run start:sala
    y eligen su idioma. Pueden agrandar la letra y ver también el original.
 3. El operador usa el apuntador como siempre (http://localhost:8765) y pulsa **Empezar**: cada frase
    llega a los móviles; la traducción, ~2 s después.
+
+**Escuchar:** cada oyente puede tocar **Escuchar** para que su móvil lea la traducción en voz alta. Siempre está
+apagado al entrar.
+- Cada oyente elige entre todas las voces naturales de Azure de su idioma (agrupadas por país; sin las HD) y las de su
+  propio móvil («Offline»). Las de Azure solo están en la sala por Wi‑Fi, no en la página del hosting.
+- La clave se guarda en el Llavero (cuenta `traductor`, servicio `azure-speech-key`) o en `AZURE_SPEECH_KEY`.
+- Cada frase se pide una vez por voz y sirve a todos los que la usan: cuesta el número de **voces distintas**, no de
+  oyentes (unos 40.000 caracteres por hora y voz). El gasto del mes sale en `/sala`.
+- Suenan como mucho **3 voces de Azure distintas a la vez** (el plan gratuito admite 20 peticiones por minuto). Con más,
+  se quedan las más usadas; los demás oyen otra de su idioma o la de su móvil.
+- Si Azure falla, tarda o se acaba el cupo, esa frase la lee el móvil.
+- El móvil guarda **5 s** antes de empezar (`COLCHON` en la página) y luego lee seguido. Solo vuelve a guardar tras 15 s de silencio.
+- En lugar del texto grande se ve una esfera que se mueve al hablar, con la frase en pequeño; **Ver texto** lo
+  muestra todo. La voz y la velocidad elegidas se recuerdan.
+- Hacen falta **auriculares** y la **pantalla encendida**.
+- Empieza por lo nuevo. Si se retrasa, lee más deprisa y, a partir de unos 60 s, salta a lo más reciente: el texto
+  sigue completo. Lo marcado «sin traducir» no se lee.
 
 Cómo funciona por dentro:
 - Solo se traducen los idiomas que alguien escucha, todos de una vez (un lote).

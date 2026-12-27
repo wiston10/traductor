@@ -25,10 +25,15 @@ no hace falta Python, Node ni Docker.
 Vuelve a subir `api.php`, `index.html` y `.htaccess`. No cambies `config.php`. Actualiza a la vez el Mac.
 Los datos ahora se guardan en archivos `.php` que desde fuera se ven vacíos; los `.json` antiguos se borran solos.
 
+## Botón «Escuchar»
+
+Si ya tenías el puente instalado, vuelve a subir `index.html`: los oyentes podrán escuchar la traducción con la voz
+de su móvil. `api.php` y `config.php` no cambian.
+
 ## Usar en el culto
 
 ```bash
-npm start -- --puente https://tu-web/traductor/api.php
+npm start -- --min-seg 5 --max-seg 12 --silence 0.8 --unir-frases 5 --puente https://tu-web/traductor/api.php
 ```
 
 La página `http://localhost:8765/sala` muestra el QR con la dirección del hosting y el PIN (6 cifras).

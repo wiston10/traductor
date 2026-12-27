@@ -43,16 +43,18 @@ def p90(values) -> float:
     return v[min(len(v) - 1, int(round(0.9 * (len(v) - 1))))] if v else 0.0
 
 
-def grade(name: str, value: float) -> str:
-    warn, alert = LIMITS[name]
+def grade(name: str, value: float, extra: float = 0.0) -> str:
+    warn, alert = (limit + extra for limit in LIMITS[name])
     if warn > alert:                                  # cuanto menos, peor
         return "alert" if value < alert else "warn" if value < warn else "ok"
     return "alert" if value >= alert else "warn" if value >= warn else "ok"
 
 
 class Health:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, wait: float = 0.0, longer: float = 0.0):
+        """`wait`: espera elegida para unir frases; `longer`: segundos de más que puede durar una frase."""
         self.clock = clock
+        self.wait, self.longer = wait, max(0.0, longer)      # retraso elegido: no es una avería
         self.t0 = clock()
         self.whisper: deque[float] = deque(maxlen=20)
         self.translation: deque[float] = deque(maxlen=20)
@@ -137,16 +139,16 @@ class Health:
         # Los tiempos solo dicen algo si son recientes
         if now - self.last_timing < 120:
             if self.total:
-                add("total", grade("total", p90(self.total)), f"Con retraso de {p90(self.total):.0f} s")
+                add("total", grade("total", p90(self.total), self.wait + self.longer), f"Con retraso de {p90(self.total):.0f} s")
             if self.whisper:
                 add("whisper", grade("whisper", p90(self.whisper)),
                     f"Whisper va lento: {p90(self.whisper):.1f} s por frase")
             if self.translation:
-                add("translation", grade("translation", p90(self.translation)),
+                add("translation", grade("translation", p90(self.translation), self.wait),
                     f"La traducción tarda {p90(self.translation):.1f} s")
         if active and self.voice_since is not None:
             silent = now - self.voice_since
-            add("silent", grade("silent", silent), f"Se oye voz, pero no sale texto desde hace {silent:.0f} s")
+            add("silent", grade("silent", silent, self.longer), f"Se oye voz, pero no sale texto desde hace {silent:.0f} s")
 
         recent = [w for t, w in self.errors if now - t < WINDOW]
         if recent:

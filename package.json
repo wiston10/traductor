@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start": "cd apps/whisper-server && .venv/bin/python server.py",
-    "start:sala": "cd apps/whisper-server && .venv/bin/python server.py --host 0.0.0.0",
+    "start:sala": "cd apps/whisper-server && .venv/bin/python server.py --host 0.0.0.0 --min-seg 5 --max-seg 12 --silence 0.8 --unir-frases 5 --voz azure --traducir-con azure",
     "start:mock": "cd apps/whisper-server && .venv/bin/python server.py --engine mock",
     "setup": "bash tools/instalar.sh",
     "check": "apps/whisper-server/.venv/bin/python tools/comprobar.py",

@@ -11,6 +11,7 @@ import numpy as np
 
 SAMPLE_RATE = 16000
 FRAME = 480  # 30 ms
+LONG_PAUSE = 2.0          # una pausa así siempre cierra la frase
 MAX_BUFFER_S = 300        # 5 minutos de audio en espera, como mucho
 
 
@@ -40,11 +41,13 @@ class Segmenter:
         (ruido de la sala, música de fondo muy baja). Ahorra trabajo y evita textos inventados.
     """
 
-    def __init__(self, partial_every: float, silence: float, max_seg: float, gate_db: float | None = None):
+    def __init__(self, partial_every: float, silence: float, max_seg: float, gate_db: float | None = None,
+                 min_seg: float = 0.0):
         self.partial_every = partial_every
         self.silence = silence
         self.max_seg = max_seg
         self.gate_db = gate_db
+        self.min_seg = min_seg   # una pausa antes de esto no corta (salvo que dure LONG_PAUSE)
         self.backlog_max = max(max_seg, min(12.0, 2 * max_seg))
         self.last_reason = ""    # por qué se cortó la última frase: «pausa» o «tope»
         self.last_first_word = 0.0    # hace cuántos segundos (de audio) empezó a hablarse
@@ -117,6 +120,9 @@ class Segmenter:
         behind = self.seconds > 2 * self.max_seg
         limit = self.backlog_max if behind else self.max_seg
         cuts = self._pauses(speech, int(round(self.silence * per_s)))
+        if self.min_seg:
+            long = self._pauses(speech, int(round(max(LONG_PAUSE, self.silence) * per_s)))
+            cuts = sorted({c for c in cuts if c / per_s >= self.min_seg + self.silence} | set(long))
         fitting = [c for c in cuts if c / per_s <= limit + self.silence]
         if fitting:
             end = fitting[-1] if behind else fitting[0]

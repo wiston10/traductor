@@ -89,6 +89,8 @@ Thumbs.db
 
 # --- Puente en el hosting: clave y datos (nunca a git) ---
 /apps/whisper-server/.clave-puente
+/apps/whisper-server/.voz-gasto.json*
+/apps/whisper-server/.traductor-gasto.json*
 /apps/puente/config.php
 /apps/puente/datos/*.json
 /apps/puente/datos/*.php

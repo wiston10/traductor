@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import ssl
+from pathlib import Path
 from urllib.parse import urlparse
 
 
@@ -63,12 +65,23 @@ LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
 PUBLIC_PATHS = {"/oyente", "/ws/oyente", "/oyente.webmanifest"}
 
 
+def tls_context() -> ssl.SSLContext:
+    """
+    Certificados para salir a internet. El Python de python.org no trae ninguno hasta ejecutar su
+    «Install Certificates»: entonces se usan los del propio macOS. La comprobación nunca se desactiva.
+    """
+    ctx = ssl.create_default_context()
+    if not ctx.cert_store_stats()["x509_ca"] and Path("/etc/ssl/cert.pem").exists():
+        ctx.load_verify_locations("/etc/ssl/cert.pem")
+    return ctx
+
+
 def is_local(remote: str | None) -> bool:
     return (remote or "") in LOOPBACK
 
 
 def is_public_path(path: str) -> bool:
-    return path in PUBLIC_PATHS
+    return path in PUBLIC_PATHS or path.startswith("/voz/")
 
 
 def same_origin(origin: str | None, host: str | None) -> bool:

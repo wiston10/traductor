@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 import protocol as P
+from cloud_voice import CloudVoice, active_voices
 from room_state import KEEP_LINES, RoomStateFile
 from supervise import supervise
 from translate import ALL_LANGUAGES, MAX_TARGETS, TranslationService, clean_targets, short_code
@@ -44,7 +45,7 @@ PIN_TRIES_TOTAL = 100    # y entre todas las direcciones (adivinar desde muchas 
 PIN_WINDOW = 300
 OUTBOX_MAX = HISTORY + 100   # mensajes en espera por móvil: más que eso, se corta y se reconecta solo
 SEND_TIMEOUT = 10.0      # un móvil que no acepta datos en este tiempo se da por perdido
-TRANSLATE_TIMEOUT = 10.0
+TRANSLATE_TIMEOUT = 15.0
 BREAKER_FAILS = 3        # fallos seguidos del traductor → pausa
 BREAKER_PAUSE = 60.0
 BUSY_PENDING = 3         # frases en espera a partir de las que se deja de usar Ollama
@@ -88,6 +89,7 @@ class Listener:
     lang: str
     send: Send
     close: Callable[[], Awaitable[None]] | None = None
+    voice: str = ""               # voz natural con la que escucha ("" = no escucha o usa la de su móvil)
     outbox: deque = field(default_factory=deque)
     lost: bool = False
     _task: asyncio.Task | None = None
@@ -138,6 +140,7 @@ class Room:
         self.fixed_pin = pin
         self.pin_digits = pin_digits
         self.secret = secret or secrets.token_bytes(32)
+        self.cloud: CloudVoice | None = None      # voces naturales (set_cloud)
         self.translator = translator
         self.lines: deque[Line] = deque(maxlen=history)
         self.listeners: dict[str, Listener] = {}
@@ -293,6 +296,33 @@ class Room:
             l.post(msg)
 
     # ------------------------------------------------------------------ oyentes
+    def set_cloud(self, cloud: CloudVoice | None) -> None:
+        self.cloud = cloud
+        if cloud:
+            cloud.on_change = self._voices_changed
+
+    def _voices_changed(self) -> None:
+        for l in list(self.listeners.values()):
+            l.post(P.voices(self.cloud.voices(l.lang)))
+
+    def listen(self, device: str, on: bool, voice: str) -> None:
+        l = self.listeners.get(device)
+        if l:
+            l.voice = voice if on and self.cloud and self.cloud.valid(l.lang, voice) else ""
+
+    def _post_line(self, l: Listener, line: Line, new: bool = True) -> None:
+        """Manda la frase y, si este móvil escucha con una voz natural, encarga su audio (solo lo nuevo)."""
+        msg = self._line_msg(line, l.lang)
+        if self.cloud and l.voice and not msg.get("pending") and not msg.get("failed"):
+            wanted = [(o.lang, o.voice) for o in self.listeners.values() if o.voice]
+            voice = active_voices(wanted).get((l.lang, l.voice), "")
+            if voice:
+                state = self.cloud.request(line.seq, l.lang, voice, msg["text"],
+                                           lambda audio_id: l.post(P.audio(line.seq, audio_id)), start=new)
+                if state:
+                    msg["voice"] = state
+        l.post(msg)
+
     def _text_for(self, line: Line, lang: str) -> str | None:
         return line.text if lang == self.src else line.tr.get(lang)
 
@@ -318,6 +348,8 @@ class Room:
         self.listeners[listener.device] = listener
         listener.post(P.welcome(self.epoch, listener.lang, self.src, self.make_token(),
                                 "live" if self.operator else "waiting"))
+        if self.cloud:
+            listener.post(P.voices(self.cloud.voices(listener.lang)))
         if epoch == self.epoch and since is not None:
             replay = [ln for ln in self.lines if ln.seq > since]
         else:
@@ -340,8 +372,10 @@ class Room:
         l = self.listeners.get(device)
         if not l:
             return
-        l.lang = self._lang_ok(lang)
+        l.lang, l.voice = self._lang_ok(lang), ""         # la voz era del otro idioma: el móvil dirá la nueva
         l.post(P.reset(l.lang))
+        if self.cloud:
+            l.post(P.voices(self.cloud.voices(l.lang)))
         self._show_lines(l, list(self.lines)[-REPLAY_NEW:])
         await self._notify_operator()
         await self._let_send()
@@ -351,7 +385,7 @@ class Room:
         if not self.served(l.lang):
             l.post(P.notice("unserved"))
         for ln in lines:
-            l.post(self._line_msg(ln, l.lang))
+            self._post_line(l, ln, new=False)
         for ln in lines[-REPLAY_NEW:]:
             if self._text_for(ln, l.lang) is None and self.served(l.lang):
                 self._enqueue(ln.seq)
@@ -385,7 +419,7 @@ class Room:
         if self.bridge:
             self.bridge.line_changed(line.seq)
         for l in list(self.listeners.values()):
-            l.post(self._line_msg(line, l.lang))
+            self._post_line(l, line)
         if self.translator and self.active_langs():
             self._enqueue(line.seq)
         self._changed()
@@ -473,7 +507,7 @@ class Room:
             self._tell(P.translation(line.seq, mine, took))
         for l in list(self.listeners.values()):
             if l.lang in result:
-                l.post(self._line_msg(line, l.lang))
+                self._post_line(l, line)
         self._changed()
 
     def _tell(self, msg: dict) -> None:
@@ -546,6 +580,8 @@ class Room:
             self.queue.get_nowait()
             self.pending -= 1
         self._queued.clear()
+        if self.cloud:
+            self.cloud.clear()
         self._new_event()
         if self.state:
             self.state.delete()                   # las frases, fuera del disco ya

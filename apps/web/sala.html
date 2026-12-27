@@ -57,6 +57,7 @@
   <p class="pin"><small>PIN</small> <span id="pin">····</span></p>
   <p class="url" id="url"></p>
   <p class="stats" id="stats">Cargando…</p>
+  <p class="url" id="voiceUse"></p>
   <ul id="alerts"></ul>
   <div class="admin">
     <button id="copy">Copiar enlace</button>
@@ -116,7 +117,12 @@
       const langs = Object.entries(r.langs || {}).map(([k, n]) => `${names[k] || k} ${n}`).join(" · ");
       $("stats").textContent = `${r.listeners} ${r.listeners === 1 ? "oyente" : "oyentes"}` +
         (langs ? ` · ${langs}` : "") + (r.operator ? " · en directo" : " · esperando al operador");
+      const num = (n) => n.toLocaleString("es-ES");
+      const use = (name, u) => u ? `${name}: ${num(u.used)} de ${num(u.limit)} caracteres este mes` : "";
+      $("voiceUse").textContent = [use("Traductor de Azure", r.azure), use("Voces de Azure", r.voice)].filter(Boolean).join(" · ");
       showAlerts([
+        r.azure && r.azure.off ? `El traductor de Azure no responde (${r.azure.off}): traduce este Mac` : "",
+        r.voice && r.voice.off ? `Voces de Azure apagadas (${r.voice.off}): los móviles usan su propia voz` : "",
         (r.unserved || []).length ? `Sin traducir (más de ${r.max_langs} idiomas a la vez): ${r.unserved.map((k) => names[k] || k).join(", ")}` : "",
         r.bridge && !r.bridge.ok ? "El hosting no responde" : "",
         r.translate ? "" : "Sin traducción en el servidor (npm run setup:nllb)"

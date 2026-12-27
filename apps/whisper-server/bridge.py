@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from net import tls_context
 from supervise import supervise
 
 log = logging.getLogger("whisper-server")
@@ -44,7 +45,8 @@ class _Http:
     async def __call__(self, url: str, body: dict, key: str) -> dict:
         import aiohttp
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8),
+                                                  connector=aiohttp.TCPConnector(ssl=tls_context()))
         async with self._session.post(url, json=body, headers={"X-Clave": key}) as r:
             data = await r.json(content_type=None)
             if r.status != 200:

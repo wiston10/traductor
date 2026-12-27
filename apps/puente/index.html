@@ -25,6 +25,8 @@
   header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line);
     padding: calc(env(safe-area-inset-top) + 8px) 16px 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); flex-basis: 100%; }
+  #statusText { flex: 1; min-width: 0; }
+  #listenBtn { flex: none; display: flex; align-items: center; gap: 8px; }
   #lang { flex: 1; min-width: 0; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
   .dot.live { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
@@ -54,6 +56,33 @@
   #pin { font-size: 28px; letter-spacing: 0.4em; text-indent: 0.4em; text-align: center; width: 100%; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
   #joinBtn { width: 100%; background: var(--accent); color: var(--on-accent); border: 0; font-weight: 500; }
   #joinMsg { color: var(--bad); min-height: 1.4em; margin-top: 12px; }
+  /* Al escuchar: la esfera en lugar del texto grande */
+  #voice { display: none; flex-direction: column; align-items: center; gap: 24px; }
+  body.listening:not(.joining) #voice { display: flex; min-height: 100%; justify-content: center; }
+  body.listening:not(.with-text) :is(#lines, #newer, #smaller, #bigger, #origBtn) { display: none !important; }
+  #orb { position: relative; width: 168px; height: 168px; border-radius: 50%; overflow: hidden; flex: none; isolation: isolate;
+    background: linear-gradient(160deg, #5b2bd9, #c22a86); transform: scale(.86); transition: transform .5s ease; }
+  #orb i { position: absolute; inset: -12%; border-radius: 50%; filter: blur(12px);
+    animation: girar 14s linear infinite; }
+  #orb i:nth-child(1) { background: radial-gradient(circle at 28% 30%, #ffab2e 0 12%, transparent 44%); }
+  #orb i:nth-child(2) { background: radial-gradient(circle at 72% 34%, #ff3d6e 0 12%, transparent 42%); animation-duration: 10s; animation-direction: reverse; }
+  #orb i:nth-child(3) { background: radial-gradient(circle at 38% 76%, #2f8bff 0 14%, transparent 44%); animation-duration: 18s; }
+  #orb i:nth-child(4) { background: radial-gradient(circle at 66% 68%, #27d8c4 0 6%, transparent 32%); animation-duration: 8s; animation-direction: reverse; }
+  #orb.speaking { animation: hablar 1.1s ease-in-out infinite alternate; }
+  #orb.speaking i { animation-duration: 3.2s; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  @keyframes hablar { 0% { transform: scale(.92); } 35% { transform: scale(1.02); } 60% { transform: scale(.96); } 100% { transform: scale(1.07); } }
+  @media (prefers-reduced-motion: reduce) { #orb, #orb.speaking, #orb i, #orb.speaking i { animation: none; } #orb.speaking { transform: scale(1); } }
+  #caption { margin: 0; max-width: 32ch; min-height: 4.2em; text-align: center; font-size: 16px; color: var(--muted);
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .voiceOpts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
+  .voiceOpts select { max-width: 200px; }
+  /* Con el texto a la vista, la esfera y el botón quedan fijos arriba */
+  body.listening.with-text:not(.joining) #voice { min-height: 0; position: sticky; top: -16px; z-index: 1; flex-direction: row;
+    justify-content: space-between; margin: -16px -16px 16px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  body.with-text .voiceOpts select { display: none; }
+  body.with-text #orb { width: 44px; height: 44px; } body.with-text #orb i { filter: blur(5px); }
+  body.with-text #caption { display: none; }
   [dir="rtl"] .line { text-align: right; }
 </style>
 </head>
@@ -61,9 +90,11 @@
 <!-- Iconos de lucide (licencia ISC), dentro de la página para que funcione sin internet -->
 <svg style="display:none" aria-hidden="true">
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-listen" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
 </svg>
 <header>
-  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Conectando…</span></div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Conectando…</span>
+    <button id="listenBtn" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-listen"/></svg><span id="listenText">Escuchar</span></button></div>
   <select id="lang" aria-label="Idioma"></select>
   <button id="smaller" aria-label="Letra más pequeña">A−</button>
   <button id="bigger" aria-label="Letra más grande">A+</button>
@@ -78,6 +109,16 @@
     <div id="joinMsg"></div>
   </section>
   <p class="notice" id="notice" role="status" hidden></p>
+  <p class="notice" id="voiceNote" role="status" hidden></p>
+  <section id="voice">
+    <div id="orb" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p id="caption" dir="auto"></p>
+    <div class="voiceOpts">
+      <select id="voiceSel" aria-label="Voz"></select>
+      <select id="speedSel" aria-label="Velocidad"></select>
+      <button id="textBtn" aria-pressed="false">Ver texto</button>
+    </div>
+  </section>
   <div id="lines" aria-live="polite"><p class="empty" id="empty">Esperando la primera frase…</p></div>
 </main>
 <button id="newer"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg><span id="newerText">Frases nuevas</span></button>
@@ -91,97 +132,328 @@
     ["it", "Italiano"], ["tr", "Türkçe"], ["uk", "Українська"], ["fa", "فارسی"], ["ti", "ትግርኛ"], ["pl", "Polski"]
   ];
   const RTL = new Set(["ar", "ur", "fa"]);
-  // Textos de la pantalla. Los de es, en, de, fr, pt e it estaban ya revisados; los demás (y las tres
-  // últimas entradas de todos) son de diciembre de 2026 y falta que los lea una persona que hable
+  // Textos de la pantalla. Los de es, en, de, fr, pt e it estaban ya revisados; los demás (y todo
+  // lo que va después de «ended») son de diciembre de 2026 y falta que los lea una persona que hable
   // cada idioma. El tigriña (ti) se queda en inglés hasta tener a alguien que lo escriba bien.
   const UI = {
     es: { live: "En directo", waiting: "Esperando a que empiece", connecting: "Conectando…", retrying: "Sin conexión · reintentando",
       off: "Sin conectar", title: "Traducción en directo", help: "Escribe el PIN que aparece en la pantalla.", enter: "Entrar",
       first: "Esperando la primera frase…", newer: "Frases nuevas", orig: "Original", badpin: "PIN incorrecto", wait: "Demasiados intentos: espera unos minutos", full: "La sala está llena",
-      raw: "sin traducir", many: "Demasiados idiomas a la vez: verás el original", ended: "El evento ha terminado" },
+      raw: "sin traducir", many: "Demasiados idiomas a la vez: verás el original", ended: "El evento ha terminado",
+      listen: "Escuchar", phones: "Usa auriculares y deja la pantalla encendida.",
+      novoice: "Este móvil no tiene voz para este idioma: puedes seguir leyendo.",
+      voice: "Voz", speed: "Velocidad", slow: "Lenta", normal: "Normal", fast: "Rápida", showtext: "Ver texto" },
     en: { live: "Live", waiting: "Waiting for the service to start", connecting: "Connecting…", retrying: "No connection · retrying",
       off: "Not connected", title: "Live translation", help: "Enter the PIN shown on the screen.", enter: "Join",
       first: "Waiting for the first sentence…", newer: "New sentences", orig: "Original", badpin: "Wrong PIN", wait: "Too many attempts: wait a few minutes", full: "The room is full",
-      raw: "not translated", many: "Too many languages at once: you will see the original", ended: "The event has ended" },
+      raw: "not translated", many: "Too many languages at once: you will see the original", ended: "The event has ended",
+      listen: "Listen", phones: "Use headphones and keep the screen on.",
+      novoice: "This phone has no voice for this language: you can keep reading.",
+      voice: "Voice", speed: "Speed", slow: "Slow", normal: "Normal", fast: "Fast", showtext: "Show text" },
     de: { live: "Live", waiting: "Wartet auf den Beginn", connecting: "Verbinde…", retrying: "Keine Verbindung · neuer Versuch",
       off: "Nicht verbunden", title: "Live-Übersetzung", help: "Gib die PIN ein, die auf dem Bildschirm steht.", enter: "Beitreten",
       first: "Warte auf den ersten Satz…", newer: "Neue Sätze", orig: "Original", badpin: "Falsche PIN", wait: "Zu viele Versuche: bitte ein paar Minuten warten", full: "Der Raum ist voll",
-      raw: "nicht übersetzt", many: "Zu viele Sprachen gleichzeitig: du siehst das Original", ended: "Die Veranstaltung ist zu Ende" },
+      raw: "nicht übersetzt", many: "Zu viele Sprachen gleichzeitig: du siehst das Original", ended: "Die Veranstaltung ist zu Ende",
+      listen: "Anhören", phones: "Bitte Kopfhörer benutzen und den Bildschirm eingeschaltet lassen.",
+      novoice: "Dieses Handy hat keine Stimme für diese Sprache: du kannst weiter mitlesen.",
+      voice: "Stimme", speed: "Tempo", slow: "Langsam", normal: "Normal", fast: "Schnell", showtext: "Text anzeigen" },
     fr: { live: "En direct", waiting: "En attente du début", connecting: "Connexion…", retrying: "Pas de connexion · nouvel essai",
       off: "Non connecté", title: "Traduction en direct", help: "Saisissez le code PIN affiché à l’écran.", enter: "Entrer",
       first: "En attente de la première phrase…", newer: "Nouvelles phrases", orig: "Original", badpin: "Code PIN incorrect", wait: "Trop d’essais : attendez quelques minutes", full: "La salle est pleine",
-      raw: "non traduit", many: "Trop de langues à la fois : vous verrez l’original", ended: "L’événement est terminé" },
+      raw: "non traduit", many: "Trop de langues à la fois : vous verrez l’original", ended: "L’événement est terminé",
+      listen: "Écouter", phones: "Utilisez des écouteurs et gardez l’écran allumé.",
+      novoice: "Ce téléphone n’a pas de voix pour cette langue : vous pouvez continuer à lire.",
+      voice: "Voix", speed: "Vitesse", slow: "Lente", normal: "Normale", fast: "Rapide", showtext: "Voir le texte" },
     pt: { live: "Ao vivo", waiting: "Aguardando o início", connecting: "Conectando…", retrying: "Sem conexão · tentando de novo",
       off: "Desconectado", title: "Tradução ao vivo", help: "Digite o PIN que aparece na tela.", enter: "Entrar",
       first: "Aguardando a primeira frase…", newer: "Novas frases", orig: "Original", badpin: "PIN incorreto", wait: "Tentativas demais: espere alguns minutos", full: "A sala está cheia",
-      raw: "sem tradução", many: "Idiomas demais ao mesmo tempo: você verá o original", ended: "O evento terminou" },
+      raw: "sem tradução", many: "Idiomas demais ao mesmo tempo: você verá o original", ended: "O evento terminou",
+      listen: "Ouvir", phones: "Use fones de ouvido e mantenha a tela ligada.",
+      novoice: "Este celular não tem voz para este idioma: você pode continuar lendo.",
+      voice: "Voz", speed: "Velocidade", slow: "Lenta", normal: "Normal", fast: "Rápida", showtext: "Ver texto" },
     it: { live: "In diretta", waiting: "In attesa dell’inizio", connecting: "Connessione…", retrying: "Nessuna connessione · nuovo tentativo",
       off: "Non connesso", title: "Traduzione in diretta", help: "Inserisci il PIN mostrato sullo schermo.", enter: "Entra",
       first: "In attesa della prima frase…", newer: "Nuove frasi", orig: "Originale", badpin: "PIN errato", wait: "Troppi tentativi: attendi qualche minuto", full: "La sala è piena",
-      raw: "non tradotto", many: "Troppe lingue insieme: vedrai l’originale", ended: "L’evento è terminato" },
+      raw: "non tradotto", many: "Troppe lingue insieme: vedrai l’originale", ended: "L’evento è terminato",
+      listen: "Ascolta", phones: "Usa gli auricolari e tieni lo schermo acceso.",
+      novoice: "Questo telefono non ha una voce per questa lingua: puoi continuare a leggere.",
+      voice: "Voce", speed: "Velocità", slow: "Lenta", normal: "Normale", fast: "Veloce", showtext: "Mostra testo" },
     zh: { live: "直播中", waiting: "等待开始", connecting: "正在连接…", retrying: "无连接 · 正在重试",
       off: "未连接", title: "实时翻译", help: "请输入屏幕上显示的 PIN 码。", enter: "进入",
       first: "等待第一句话…", newer: "新句子", orig: "原文", badpin: "PIN 码错误",
-      wait: "尝试次数过多：请等几分钟", full: "房间已满", raw: "未翻译", many: "当前语言过多：您将看到原文", ended: "活动已结束" },
+      wait: "尝试次数过多：请等几分钟", full: "房间已满", raw: "未翻译", many: "当前语言过多：您将看到原文", ended: "活动已结束",
+      listen: "收听", phones: "请使用耳机，并保持屏幕常亮。",
+      novoice: "此手机没有该语言的语音：您可以继续阅读。",
+      voice: "语音", speed: "语速", slow: "慢", normal: "正常", fast: "快", showtext: "显示文字" },
     hi: { live: "लाइव", waiting: "शुरू होने की प्रतीक्षा", connecting: "कनेक्ट हो रहा है…", retrying: "कनेक्शन नहीं · फिर से कोशिश जारी",
       off: "कनेक्ट नहीं है", title: "लाइव अनुवाद", help: "स्क्रीन पर दिख रहा PIN लिखें।", enter: "शामिल हों",
       first: "पहले वाक्य की प्रतीक्षा…", newer: "नए वाक्य", orig: "मूल पाठ", badpin: "गलत PIN",
-      wait: "बहुत अधिक प्रयास: कुछ मिनट प्रतीक्षा करें", full: "कमरा भर गया है", raw: "अनुवाद नहीं हुआ", many: "एक साथ बहुत सारी भाषाएँ: आपको मूल पाठ दिखेगा", ended: "कार्यक्रम समाप्त हो गया है" },
+      wait: "बहुत अधिक प्रयास: कुछ मिनट प्रतीक्षा करें", full: "कमरा भर गया है", raw: "अनुवाद नहीं हुआ", many: "एक साथ बहुत सारी भाषाएँ: आपको मूल पाठ दिखेगा", ended: "कार्यक्रम समाप्त हो गया है",
+      listen: "सुनें", phones: "हेडफ़ोन लगाएँ और स्क्रीन चालू रखें।",
+      novoice: "इस फ़ोन में इस भाषा की आवाज़ नहीं है: आप पढ़ना जारी रख सकते हैं।",
+      voice: "आवाज़", speed: "गति", slow: "धीमी", normal: "सामान्य", fast: "तेज़", showtext: "पाठ दिखाएँ" },
     ar: { live: "مباشر", waiting: "في انتظار البدء", connecting: "جارٍ الاتصال…", retrying: "لا يوجد اتصال · تتم إعادة المحاولة",
       off: "غير متصل", title: "ترجمة مباشرة", help: "أدخل رمز PIN الظاهر على الشاشة.", enter: "دخول",
       first: "في انتظار الجملة الأولى…", newer: "جمل جديدة", orig: "النص الأصلي", badpin: "رمز PIN غير صحيح",
-      wait: "محاولات كثيرة جدًا: انتظر بضع دقائق", full: "القاعة ممتلئة", raw: "غير مترجم", many: "لغات كثيرة في الوقت نفسه: سترى النص الأصلي", ended: "انتهى الحدث" },
+      wait: "محاولات كثيرة جدًا: انتظر بضع دقائق", full: "القاعة ممتلئة", raw: "غير مترجم", many: "لغات كثيرة في الوقت نفسه: سترى النص الأصلي", ended: "انتهى الحدث",
+      listen: "استماع", phones: "استخدم سماعات الأذن وأبقِ الشاشة مضاءة.",
+      novoice: "لا يوجد في هذا الهاتف صوت لهذه اللغة: يمكنك متابعة القراءة.",
+      voice: "الصوت", speed: "السرعة", slow: "بطيئة", normal: "عادية", fast: "سريعة", showtext: "عرض النص" },
     bn: { live: "সরাসরি", waiting: "শুরু হওয়ার অপেক্ষায়", connecting: "সংযোগ হচ্ছে…", retrying: "সংযোগ নেই · আবার চেষ্টা চলছে",
       off: "সংযুক্ত নয়", title: "সরাসরি অনুবাদ", help: "স্ক্রিনে দেখানো PIN লিখুন।", enter: "প্রবেশ করুন",
       first: "প্রথম বাক্যের অপেক্ষায়…", newer: "নতুন বাক্য", orig: "মূল পাঠ", badpin: "ভুল PIN",
-      wait: "অনেকবার চেষ্টা হয়েছে: কয়েক মিনিট অপেক্ষা করুন", full: "কক্ষ পূর্ণ", raw: "অনূদিত নয়", many: "একসঙ্গে অনেক ভাষা: আপনি মূল পাঠ দেখবেন", ended: "অনুষ্ঠান শেষ হয়েছে" },
+      wait: "অনেকবার চেষ্টা হয়েছে: কয়েক মিনিট অপেক্ষা করুন", full: "কক্ষ পূর্ণ", raw: "অনূদিত নয়", many: "একসঙ্গে অনেক ভাষা: আপনি মূল পাঠ দেখবেন", ended: "অনুষ্ঠান শেষ হয়েছে",
+      listen: "শুনুন", phones: "হেডফোন ব্যবহার করুন এবং স্ক্রিন চালু রাখুন।",
+      novoice: "এই ফোনে এই ভাষার কণ্ঠ নেই: আপনি পড়া চালিয়ে যেতে পারেন।",
+      voice: "কণ্ঠ", speed: "গতি", slow: "ধীর", normal: "স্বাভাবিক", fast: "দ্রুত", showtext: "লেখা দেখুন" },
     id: { live: "Langsung", waiting: "Menunggu dimulai", connecting: "Menghubungkan…", retrying: "Tidak ada koneksi · mencoba lagi",
       off: "Tidak terhubung", title: "Terjemahan langsung", help: "Masukkan PIN yang tampil di layar.", enter: "Masuk",
       first: "Menunggu kalimat pertama…", newer: "Kalimat baru", orig: "Asli", badpin: "PIN salah",
-      wait: "Terlalu banyak percobaan: tunggu beberapa menit", full: "Ruangan penuh", raw: "belum diterjemahkan", many: "Terlalu banyak bahasa sekaligus: Anda akan melihat teks asli", ended: "Acara telah selesai" },
+      wait: "Terlalu banyak percobaan: tunggu beberapa menit", full: "Ruangan penuh", raw: "belum diterjemahkan", many: "Terlalu banyak bahasa sekaligus: Anda akan melihat teks asli", ended: "Acara telah selesai",
+      listen: "Dengarkan", phones: "Gunakan earphone dan biarkan layar tetap menyala.",
+      novoice: "Ponsel ini tidak memiliki suara untuk bahasa ini: Anda tetap bisa membaca.",
+      voice: "Suara", speed: "Kecepatan", slow: "Lambat", normal: "Normal", fast: "Cepat", showtext: "Tampilkan teks" },
     ur: { live: "براہ راست", waiting: "شروع ہونے کا انتظار", connecting: "رابطہ ہو رہا ہے…", retrying: "رابطہ نہیں · دوبارہ کوشش جاری",
       off: "رابطہ نہیں ہے", title: "براہ راست ترجمہ", help: "اسکرین پر نظر آنے والا PIN لکھیں۔", enter: "داخل ہوں",
       first: "پہلے جملے کا انتظار…", newer: "نئے جملے", orig: "اصل متن", badpin: "غلط PIN",
-      wait: "بہت زیادہ کوششیں: چند منٹ انتظار کریں", full: "کمرہ بھر گیا ہے", raw: "ترجمہ نہیں ہوا", many: "ایک ساتھ بہت سی زبانیں: آپ کو اصل متن نظر آئے گا", ended: "پروگرام ختم ہو گیا ہے" },
+      wait: "بہت زیادہ کوششیں: چند منٹ انتظار کریں", full: "کمرہ بھر گیا ہے", raw: "ترجمہ نہیں ہوا", many: "ایک ساتھ بہت سی زبانیں: آپ کو اصل متن نظر آئے گا", ended: "پروگرام ختم ہو گیا ہے",
+      listen: "سنیں", phones: "ہیڈفون استعمال کریں اور اسکرین کھلی رکھیں۔",
+      novoice: "اس فون میں اس زبان کی آواز نہیں ہے: آپ پڑھنا جاری رکھ سکتے ہیں۔",
+      voice: "آواز", speed: "رفتار", slow: "آہستہ", normal: "معمول", fast: "تیز", showtext: "متن دکھائیں" },
     ru: { live: "В эфире", waiting: "Ожидание начала", connecting: "Подключение…", retrying: "Нет связи · повторяем попытку",
       off: "Не подключено", title: "Перевод в прямом эфире", help: "Введите PIN-код, показанный на экране.", enter: "Войти",
       first: "Ожидание первой фразы…", newer: "Новые фразы", orig: "Оригинал", badpin: "Неверный PIN-код",
-      wait: "Слишком много попыток: подождите несколько минут", full: "Комната заполнена", raw: "без перевода", many: "Слишком много языков одновременно: вы увидите оригинал", ended: "Мероприятие завершено" },
+      wait: "Слишком много попыток: подождите несколько минут", full: "Комната заполнена", raw: "без перевода", many: "Слишком много языков одновременно: вы увидите оригинал", ended: "Мероприятие завершено",
+      listen: "Слушать", phones: "Используйте наушники и не выключайте экран.",
+      novoice: "На этом телефоне нет голоса для этого языка: вы можете продолжать читать.",
+      voice: "Голос", speed: "Скорость", slow: "Медленно", normal: "Обычно", fast: "Быстро", showtext: "Показать текст" },
     ja: { live: "ライブ中", waiting: "開始を待っています", connecting: "接続中…", retrying: "接続なし・再試行中",
       off: "未接続", title: "ライブ翻訳", help: "画面に表示されている PIN を入力してください。", enter: "参加する",
       first: "最初の文を待っています…", newer: "新しい文", orig: "原文", badpin: "PIN が違います",
-      wait: "試行回数が多すぎます。数分お待ちください", full: "満員です", raw: "未翻訳", many: "同時に使われている言語が多すぎるため、原文を表示します", ended: "イベントは終了しました" },
+      wait: "試行回数が多すぎます。数分お待ちください", full: "満員です", raw: "未翻訳", many: "同時に使われている言語が多すぎるため、原文を表示します", ended: "イベントは終了しました",
+      listen: "聞く", phones: "イヤホンを使い、画面をつけたままにしてください。",
+      novoice: "この端末にはこの言語の音声がありません。引き続き文字で読めます。",
+      voice: "音声", speed: "速さ", slow: "ゆっくり", normal: "ふつう", fast: "速い", showtext: "文字を表示" },
     mr: { live: "थेट", waiting: "सुरू होण्याची प्रतीक्षा", connecting: "जोडत आहे…", retrying: "कनेक्शन नाही · पुन्हा प्रयत्न सुरू",
       off: "जोडलेले नाही", title: "थेट भाषांतर", help: "स्क्रीनवर दिसणारा PIN लिहा.", enter: "प्रवेश करा",
       first: "पहिल्या वाक्याची प्रतीक्षा…", newer: "नवीन वाक्ये", orig: "मूळ मजकूर", badpin: "चुकीचा PIN",
-      wait: "खूप प्रयत्न झाले: काही मिनिटे थांबा", full: "खोली भरली आहे", raw: "भाषांतर झाले नाही", many: "एकाच वेळी खूप भाषा: तुम्हाला मूळ मजकूर दिसेल", ended: "कार्यक्रम संपला आहे" },
+      wait: "खूप प्रयत्न झाले: काही मिनिटे थांबा", full: "खोली भरली आहे", raw: "भाषांतर झाले नाही", many: "एकाच वेळी खूप भाषा: तुम्हाला मूळ मजकूर दिसेल", ended: "कार्यक्रम संपला आहे",
+      listen: "ऐका", phones: "हेडफोन वापरा आणि स्क्रीन चालू ठेवा.",
+      novoice: "या फोनमध्ये या भाषेचा आवाज नाही: तुम्ही वाचन सुरू ठेवू शकता.",
+      voice: "आवाज", speed: "वेग", slow: "हळू", normal: "सामान्य", fast: "जलद", showtext: "मजकूर दाखवा" },
     vi: { live: "Trực tiếp", waiting: "Đang chờ bắt đầu", connecting: "Đang kết nối…", retrying: "Mất kết nối · đang thử lại",
       off: "Chưa kết nối", title: "Dịch trực tiếp", help: "Nhập mã PIN hiển thị trên màn hình.", enter: "Vào",
       first: "Đang chờ câu đầu tiên…", newer: "Câu mới", orig: "Bản gốc", badpin: "Sai mã PIN",
-      wait: "Thử quá nhiều lần: hãy đợi vài phút", full: "Phòng đã đầy", raw: "chưa dịch", many: "Quá nhiều ngôn ngữ cùng lúc: bạn sẽ thấy bản gốc", ended: "Sự kiện đã kết thúc" },
+      wait: "Thử quá nhiều lần: hãy đợi vài phút", full: "Phòng đã đầy", raw: "chưa dịch", many: "Quá nhiều ngôn ngữ cùng lúc: bạn sẽ thấy bản gốc", ended: "Sự kiện đã kết thúc",
+      listen: "Nghe", phones: "Hãy dùng tai nghe và để màn hình luôn sáng.",
+      novoice: "Điện thoại này không có giọng đọc cho ngôn ngữ này: bạn vẫn có thể đọc tiếp.",
+      voice: "Giọng đọc", speed: "Tốc độ", slow: "Chậm", normal: "Bình thường", fast: "Nhanh", showtext: "Hiện văn bản" },
     tr: { live: "Canlı", waiting: "Başlaması bekleniyor", connecting: "Bağlanıyor…", retrying: "Bağlantı yok · yeniden deneniyor",
       off: "Bağlı değil", title: "Canlı çeviri", help: "Ekranda görünen PIN kodunu girin.", enter: "Katıl",
       first: "İlk cümle bekleniyor…", newer: "Yeni cümleler", orig: "Orijinal", badpin: "PIN yanlış",
-      wait: "Çok fazla deneme: birkaç dakika bekleyin", full: "Oda dolu", raw: "çevrilmedi", many: "Aynı anda çok fazla dil var: orijinal metni göreceksiniz", ended: "Etkinlik sona erdi" },
+      wait: "Çok fazla deneme: birkaç dakika bekleyin", full: "Oda dolu", raw: "çevrilmedi", many: "Aynı anda çok fazla dil var: orijinal metni göreceksiniz", ended: "Etkinlik sona erdi",
+      listen: "Dinle", phones: "Kulaklık kullanın ve ekranı açık tutun.",
+      novoice: "Bu telefonda bu dil için ses yok: okumaya devam edebilirsiniz.",
+      voice: "Ses", speed: "Hız", slow: "Yavaş", normal: "Normal", fast: "Hızlı", showtext: "Metni göster" },
     uk: { live: "Наживо", waiting: "Очікування початку", connecting: "З’єднання…", retrying: "Немає зв’язку · повторна спроба",
       off: "Не підключено", title: "Переклад наживо", help: "Введіть PIN-код, показаний на екрані.", enter: "Увійти",
       first: "Очікування першої фрази…", newer: "Нові фрази", orig: "Оригінал", badpin: "Неправильний PIN-код",
-      wait: "Забагато спроб: зачекайте кілька хвилин", full: "Кімната заповнена", raw: "без перекладу", many: "Забагато мов одночасно: ви бачитимете оригінал", ended: "Захід завершено" },
+      wait: "Забагато спроб: зачекайте кілька хвилин", full: "Кімната заповнена", raw: "без перекладу", many: "Забагато мов одночасно: ви бачитимете оригінал", ended: "Захід завершено",
+      listen: "Слухати", phones: "Користуйтеся навушниками й не вимикайте екран.",
+      novoice: "На цьому телефоні немає голосу для цієї мови: ви можете читати далі.",
+      voice: "Голос", speed: "Швидкість", slow: "Повільно", normal: "Звичайно", fast: "Швидко", showtext: "Показати текст" },
     fa: { live: "زنده", waiting: "در انتظار شروع", connecting: "در حال اتصال…", retrying: "اتصال برقرار نیست · تلاش دوباره",
       off: "متصل نیست", title: "ترجمهٔ زنده", help: "کد PIN نمایش‌داده‌شده روی صفحه را وارد کنید.", enter: "ورود",
       first: "در انتظار اولین جمله…", newer: "جمله‌های جدید", orig: "متن اصلی", badpin: "کد PIN نادرست است",
-      wait: "تلاش‌های بیش از حد: چند دقیقه صبر کنید", full: "اتاق پر است", raw: "ترجمه نشده", many: "زبان‌های هم‌زمان بیش از حد است: متن اصلی را می‌بینید", ended: "برنامه به پایان رسید" },
+      wait: "تلاش‌های بیش از حد: چند دقیقه صبر کنید", full: "اتاق پر است", raw: "ترجمه نشده", many: "زبان‌های هم‌زمان بیش از حد است: متن اصلی را می‌بینید", ended: "برنامه به پایان رسید",
+      listen: "گوش دادن", phones: "از هدفون استفاده کنید و صفحه را روشن نگه دارید.",
+      novoice: "این گوشی برای این زبان صدا ندارد: می‌توانید به خواندن ادامه دهید.",
+      voice: "صدا", speed: "سرعت", slow: "آهسته", normal: "معمولی", fast: "تند", showtext: "نمایش متن" },
     pl: { live: "Na żywo", waiting: "Oczekiwanie na rozpoczęcie", connecting: "Łączenie…", retrying: "Brak połączenia · ponawianie",
       off: "Nie połączono", title: "Tłumaczenie na żywo", help: "Wpisz PIN widoczny na ekranie.", enter: "Wejdź",
       first: "Oczekiwanie na pierwsze zdanie…", newer: "Nowe zdania", orig: "Oryginał", badpin: "Błędny PIN",
-      wait: "Zbyt wiele prób: poczekaj kilka minut", full: "Pokój jest pełny", raw: "nieprzetłumaczone", many: "Zbyt wiele języków naraz: zobaczysz oryginał", ended: "Wydarzenie się zakończyło" }
+      wait: "Zbyt wiele prób: poczekaj kilka minut", full: "Pokój jest pełny", raw: "nieprzetłumaczone", many: "Zbyt wiele języków naraz: zobaczysz oryginał", ended: "Wydarzenie się zakończyło",
+      listen: "Słuchaj", phones: "Użyj słuchawek i nie wyłączaj ekranu.",
+      novoice: "Ten telefon nie ma głosu dla tego języka: możesz czytać dalej.",
+      voice: "Głos", speed: "Szybkość", slow: "Wolno", normal: "Normalnie", fast: "Szybko", showtext: "Pokaż tekst" }
   };
   const t = (k) => (UI[lang] || UI.en)[k];
   let lastState = "";
   const $ = (id) => document.getElementById(id);
   const el = { dot: $("dot"), status: $("statusText"), lang: $("lang"), main: $("main"), lines: $("lines"),
     empty: $("empty"), newer: $("newer"), newerText: $("newerText"), join: $("join"), pin: $("pin"), joinBtn: $("joinBtn"),
-    joinMsg: $("joinMsg"), smaller: $("smaller"), bigger: $("bigger"), origBtn: $("origBtn"), notice: $("notice") };
+    joinMsg: $("joinMsg"), smaller: $("smaller"), bigger: $("bigger"), origBtn: $("origBtn"), notice: $("notice"),
+    listenBtn: $("listenBtn"), listenText: $("listenText"), voiceNote: $("voiceNote"),
+    orb: $("orb"), caption: $("caption"), voiceSel: $("voiceSel"), speedSel: $("speedSel"), textBtn: $("textBtn") };
+
+  // <voz> — igual en apps/web/oyente.html y en apps/puente/index.html (lo comprueba tools/web.test.mjs)
+  // Lee en voz alta cada frase traducida: con una voz natural que prepara el servidor (si la hay y el oyente la
+  // elige) o con la del propio móvil. El texto nunca espera a la voz.
+  class Lector {
+    static ACELERAR = 20; static MAS = 35; static SALTAR = 60;    // segundos que esperan detrás de lo que se lee
+    static TROZO = 160;                                          // Chrome corta las lecturas de unos 15 s
+    static ESPERA = 8000;                                        // ms que se espera el audio natural de una frase
+    static COLCHON = 5000;                                       // ms que se guardan antes de empezar, para leer seguido
+    static REPOSO = 15000;                                       // tras este silencio se vuelve a guardar
+    constructor({ synth, Utterance, onVoice = () => {}, onBlocked = () => {}, onSpeak = () => {}, player = null }) {
+      Object.assign(this, { synth, Utterance, onVoice, onBlocked, onSpeak, player });
+      this.speed = 0.9; this.choice = "";                         // velocidad y voz del móvil elegidas por el oyente
+      this.buffer = Lector.COLCHON; this.flowing = false; this.holding = null; this.resting = null;
+      this.cloud = false; this.waiting = null;                    // ¿voz natural? · temporizador de su audio
+      this.on = false; this.lang = "es"; this.queue = []; this.current = null; this.last = 0; this.timer = null;
+    }
+    static seconds(text) {                                        // cuánto se tarda en leer, más o menos
+      const wide = (text.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length;
+      return wide / 5 + (text.length - wide) / 14;
+    }
+    static split(text) {
+      const out = [];
+      let rest = text.trim();
+      while (rest.length > Lector.TROZO) {
+        const head = rest.slice(0, Lector.TROZO);
+        const stop = Math.max(...[...head.matchAll(/[.!?;:,،؛。、！？।]/g)].map((m) => m.index + 1), 0);
+        const cut = stop > 40 ? stop : head.lastIndexOf(" ") > 40 ? head.lastIndexOf(" ") : Lector.TROZO;
+        out.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut).trim();
+      }
+      if (/[\p{L}\p{N}]/u.test(rest)) out.push(rest);
+      return out;
+    }
+    // Las voces del idioma, la mejor primero: las del propio móvil, y las robóticas de Apple al final
+    voices() {
+      const robot = /^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/;
+      const score = (v) => (v.localService ? 4 : 0) + (robot.test(v.name || "") ? 0 : 2) + (v.default ? 1 : 0);
+      return (this.synth ? this.synth.getVoices() : [])
+        .filter((v) => v.lang.toLowerCase().split(/[-_]/)[0] === this.lang).sort((a, b) => score(b) - score(a));
+    }
+    // Voz que se usa: undefined = el móvil aún no ha dicho qué voces tiene; null = no hay para este idioma
+    voice() {
+      if (this.synth && !this.synth.getVoices().length) return undefined;
+      const mine = this.voices();
+      return mine.find((v) => v.voiceURI === this.choice) || mine[0] || null;
+    }
+    // Hay que llamarlo al tocar el botón: el móvil no deja sonar nada sin un toque
+    start(lang, hello) {
+      this.on = true; this.lang = lang;
+      if (this.check()) this.add(0, hello);
+    }
+    stop() { this.on = false; this.hush(); }
+    setLang(lang) { this.lang = lang; this.hush(); if (this.on) this.check(); }
+    newEvent() { this.last = 0; this.hush(); }                    // la numeración de las frases empieza otra vez
+    own() { return Boolean(this.synth) && this.voice() !== null; }   // ¿tiene el móvil voz para este idioma?
+    check() {
+      const ok = this.cloud || this.own();
+      this.onVoice(ok);
+      return ok;
+    }
+    hush() {
+      const busy = this.current;
+      this.queue = []; this.current = null; clearTimeout(this.timer); clearTimeout(this.waiting); this.waiting = null;
+      clearTimeout(this.holding); this.holding = null; this.flowing = false; clearTimeout(this.resting);
+      if (busy) { this.silence(busy); this.onSpeak("", 0); }
+    }
+    silence(what) { if (what.natural) this.player.stop(); else this.synth.cancel(); }
+    // Una frase ya traducida (`voice`: su audio natural, o "wait" si viene de camino). Cada una se lee una sola vez y nunca hacia atrás.
+    push(seq, text, voice = "") {
+      if (seq <= this.last) return;
+      this.last = seq;
+      if (this.on) this.add(seq, text, voice);
+    }
+    pieces(seq, text) { return Lector.split(text).map((piece) => ({ seq, text: piece })); }
+    // Llega el audio natural de una frase, o "" si no lo habrá: entonces la lee el móvil
+    ready(seq, voice) {
+      const i = this.queue.findIndex((p) => p.seq === seq && p.voice === "wait");
+      if (i < 0) return;
+      if (i === 0) { clearTimeout(this.waiting); this.waiting = null; }
+      if (voice) { this.queue[i].voice = voice; this.fetch(voice); }
+      else this.queue.splice(i, 1, ...this.pieces(seq, this.queue[i].text));
+      this.next();
+    }
+    add(seq, text, voice = "") {
+      if (voice && this.player) { this.queue.push({ seq, text, voice }); this.fetch(voice); }
+      else this.queue.push(...this.pieces(seq, text));
+      // Muy atrás: salta a lo más reciente (frases enteras; la última se queda siempre)
+      if (this.lag() > Lector.SALTAR) {
+        while (this.lag() > Lector.ACELERAR && this.queue[0].seq !== this.queue[this.queue.length - 1].seq) {
+          const old = this.queue[0].seq;
+          this.queue = this.queue.filter((p) => p.seq !== old);
+        }
+      }
+      this.next();
+    }
+    fetch(voice) { if (voice !== "wait" && this.player.prepare) this.player.prepare(voice); }   // ya descargado cuando le toque
+    lag() { return this.queue.reduce((s, p) => s + Lector.seconds(p.text), 0); }
+    rate() {                                                      // más deprisa si hay cola (solo lo que espera detrás)
+      const lag = this.lag();
+      return this.speed * (lag > Lector.MAS ? 1.25 : lag > Lector.ACELERAR ? 1.1 : 1);
+    }
+    playNatural({ seq, text, voice }) {
+      const me = this.current = { natural: true };
+      const end = (failed) => {
+        if (this.current !== me) return;
+        clearTimeout(this.timer); this.current = null;
+        if (failed) { this.player.stop(); this.queue.unshift(...this.pieces(seq, text)); }
+        this.next();
+        if (!this.current) this.onSpeak("", 0);
+      };
+      // «Normal» es la velocidad natural de estas voces. Sin nada detrás, algo más despacio: da tiempo a que llegue lo siguiente
+      const rate = this.rate() / 0.9 * (this.queue.length ? 1 : 0.94);
+      this.timer = setTimeout(() => end(false), Lector.seconds(text) * 2000 / rate + 10000);
+      this.onSpeak(text, seq);
+      this.player.play(voice, rate, () => end(false), () => end(true));
+    }
+    next() {
+      if (!this.on || this.current) return;
+      clearTimeout(this.resting);
+      if (!this.queue.length) {
+        this.resting = setTimeout(() => { this.flowing = false; }, Lector.REPOSO);
+        return;
+      }
+      // Solo al empezar (o tras un silencio largo) se guardan unos segundos; después se lee en cuanto llega
+      if (this.queue[0].seq && !this.flowing && this.buffer) {
+        if (!this.holding) this.holding = setTimeout(() => { this.holding = null; this.flowing = true; this.next(); }, this.buffer);
+        return;
+      }
+      if (!this.check()) { this.queue = []; return; }
+      const first = this.queue[0];
+      if (first.voice === "wait") {                               // en orden: se espera un poco a su audio
+        if (!this.waiting) this.waiting = setTimeout(() => { this.waiting = null; this.ready(first.seq, ""); }, Lector.ESPERA);
+        return;
+      }
+      if (first.voice) { this.playNatural(this.queue.shift()); return; }
+      if (!this.own()) { this.queue.shift(); this.next(); return; }     // sin audio y sin voz propia: queda el texto
+      let { seq, text } = this.queue.shift();
+      // Lo que ya está esperando se lee seguido, sin parar entre frases
+      while (seq && this.queue.length && !this.queue[0].voice && text.length + this.queue[0].text.length < Lector.TROZO) {
+        const more = this.queue.shift();
+        seq = more.seq; text += " " + more.text;
+      }
+      const u = this.current = new this.Utterance(text);          // guardada: si no, algún navegador la pierde
+      const voice = this.voice();
+      if (voice) u.voice = voice;
+      if (!seq && this.cloud) u.volume = 0;                       // solo para que el móvil dé permiso
+      u.lang = voice ? voice.lang.replace("_", "-") : this.lang;
+      u.rate = this.rate();
+      const done = () => {
+        if (this.current !== u) return;                           // ya se había callado
+        clearTimeout(this.timer); this.current = null; this.next();
+        if (!this.current) this.onSpeak("", 0);
+      };
+      u.onend = done;
+      u.onerror = (e) => {
+        if (this.current !== u) return;
+        if (e.error === "not-allowed") { this.stop(); this.onBlocked(); return; }
+        if (/^(language|voice|synthesis)-unavailable$/.test(e.error)) { this.hush(); this.onVoice(false); return; }
+        done();
+      };
+      // Algunos móviles no avisan de que han terminado: no se queda esperando para siempre
+      this.timer = setTimeout(() => { if (this.current === u) { this.silence(u); done(); } },
+        Lector.seconds(text) * 2000 / this.speed + 5000);
+      this.onSpeak(text, seq);
+      this.synth.speak(u);
+    }
+  }
+  // </voz>
 
   // Almacenamiento del móvil: puede no existir (modo privado); nunca debe romper la página
   const store = {
@@ -205,6 +477,128 @@
   const lines = new Map();                                        // seq → {el, pending}
   const navLang = (navigator.language || "es").split("-")[0];
   let lang = store.get("lang", LANGS.some(([c]) => c === navLang) ? navLang : "es");
+
+  // --- botón «Escuchar»: siempre apagado al entrar ---
+  let noteTimer = null;
+  function voiceNote(key) {
+    clearTimeout(noteTimer);
+    el.voiceNote.hidden = !key; el.voiceNote.textContent = key ? t(key) : "";
+    if (key === "phones") noteTimer = setTimeout(() => voiceNote(""), 10000);
+  }
+  function showListening() {
+    el.listenBtn.setAttribute("aria-pressed", String(lector.on));
+    document.body.classList.toggle("listening", lector.on);
+    if (!lector.on) el.caption.textContent = "";
+    el.lines.setAttribute("aria-live", lector.on ? "off" : "polite");   // que un lector de pantalla no lo diga dos veces
+  }
+  let hasVoice = true;
+  // Reproductor de las voces naturales. Siempre el mismo <audio>: el toque en «Escuchar» le da permiso para sonar.
+  const sound = new Audio();
+  let soundUrl = "", playing = 0;
+  const ready = new Map();                                        // audios descargados por adelantado
+  const download = async (id) => {
+    const r = await fetch("/voz/" + encodeURIComponent(id), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    return r.blob();
+  };
+  const silentWav = () => {                                       // 0,1 s de silencio, para pedir ese permiso
+    const n = 800, v = new DataView(new ArrayBuffer(44 + n));
+    [[0, 0x52494646], [8, 0x57415645], [12, 0x666d7420], [36, 0x64617461]].forEach(([at, x]) => v.setUint32(at, x));
+    [[4, 36 + n], [16, 16], [24, 8000], [28, 8000], [40, n]].forEach(([at, x]) => v.setUint32(at, x, true));
+    [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([at, x]) => v.setUint16(at, x, true));
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return new Blob([v.buffer], { type: "audio/wav" });
+  };
+  const player = {
+    load(blob) { if (soundUrl) URL.revokeObjectURL(soundUrl); soundUrl = URL.createObjectURL(blob); sound.src = soundUrl; },
+    unlock() { sound.onended = sound.onerror = null; this.load(silentWav()); sound.play().catch(() => {}); },
+    prepare(id) {
+      if (ready.has(id)) return;
+      const blob = download(id);
+      blob.catch(() => {});                                       // si falla, se sabrá al ir a leerla
+      ready.set(id, blob);
+      if (ready.size > 12) ready.delete(ready.keys().next().value);
+    },
+    async play(id, rate, ok, fail) {
+      const me = ++playing;
+      try {
+        const blob = await (ready.get(id) || download(id));
+        ready.delete(id);
+        if (me !== playing) return;
+        this.load(blob);
+        sound.onended = ok; sound.onerror = fail;
+        sound.defaultPlaybackRate = sound.playbackRate = rate;
+        await sound.play();
+      } catch { if (me === playing) fail(); }
+    },
+    stop() { playing++; sound.onended = sound.onerror = null; sound.pause(); }
+  };
+  let natural = [];                                               // voces naturales de este idioma: [id, nombre, región]
+  let tellListening = () => {};                                   // avisa al servidor de con qué voz se escucha
+  const lector = new Lector({ synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance,
+    onVoice: (ok) => { if (ok !== hasVoice) { hasVoice = ok; voiceNote(ok ? "" : "novoice"); } },
+    onBlocked: () => { voiceNote(""); showListening(); }, onSpeak: speaking, player });
+  // La esfera se mueve mientras habla; debajo, en pequeño, la frase que se está leyendo
+  function speaking(text, seq) {
+    el.orb.classList.toggle("speaking", Boolean(text));
+    if (text && seq) el.caption.textContent = text;
+  }
+  const SPEEDS = { slow: 0.75, normal: 0.9, fast: 1.1 };
+  function option(value, label) { const o = document.createElement("option"); o.value = value; o.textContent = label; return o; }
+  function fillVoiceOptions() {
+    const speed = SPEEDS[store.get("speed", "normal")] ? store.get("speed", "normal") : "normal";
+    lector.speed = SPEEDS[speed];
+    el.speedSel.replaceChildren(...Object.keys(SPEEDS).map((k) => option(k, `${t("speed")}: ${t(k)}`)));
+    el.speedSel.value = speed;
+    const wanted = store.get("voice." + lang, "");
+    // Sin elección, o si la elegida ya no está, la primera natural; si no hay naturales, la mejor del móvil
+    const mine = lector.voices().some((v) => v.voiceURI === wanted);
+    const chosen = natural.some(([id]) => id === wanted) ? wanted : !mine && natural.length ? natural[0][0] : "";
+    lector.cloud = Boolean(chosen);
+    lector.choice = mine ? wanted : "";
+    const voices = lector.voices(), seen = {};
+    const region = (v) => { try { return new Intl.DisplayNames([lang], { type: "region" }).of(v.lang.split(/[-_]/).pop().toUpperCase()); } catch { return ""; } };
+    const many = new Set(voices.map((v) => v.lang)).size > 1;
+    const own = voices.map((v) => {
+      let label = v.name.replace(/\s*\(.*\)$/, "") + (many && region(v) ? ` · ${region(v)}` : "");
+      seen[label] = (seen[label] || 0) + 1;
+      if (seen[label] > 1) label += ` ${seen[label]}`;
+      return option(v.voiceURI, label);
+    });
+    const group = (label, options) => { const g = document.createElement("optgroup"); g.label = label; g.append(...options); return g; };
+    if (natural.length) {
+      // Agrupadas por país, con el nombre del país en el idioma del oyente
+      let place = (region) => region;
+      try { const names = new Intl.DisplayNames([lang], { type: "region" }); place = (region) => names.of(region); } catch { /* código */ }
+      const regions = [...new Set(natural.map(([, , region]) => region))];
+      el.voiceSel.replaceChildren(...regions.map((region) => group(place(region),
+        natural.filter((v) => v[2] === region).map(([id, name]) => option(id, name)))));
+      if (own.length) el.voiceSel.append(group("Offline", own));
+    } else el.voiceSel.replaceChildren(...own);
+    el.voiceSel.hidden = natural.length + own.length < 2;
+    const now = lector.voice();
+    if (chosen) el.voiceSel.value = chosen; else if (now) el.voiceSel.value = now.voiceURI;
+    tellListening(lector.on, chosen);
+  }
+  const sample = () => { if (lector.on && !lector.current && !lector.queue.length) lector.add(0, t("listen")); };   // para oír el cambio
+  el.voiceSel.addEventListener("change", () => { store.set("voice." + lang, el.voiceSel.value); fillVoiceOptions(); if (!lector.cloud) sample(); });
+  el.speedSel.addEventListener("change", () => { store.set("speed", el.speedSel.value); lector.speed = SPEEDS[el.speedSel.value]; sample(); });
+  function setText(on) {
+    document.body.classList.toggle("with-text", on);
+    el.textBtn.setAttribute("aria-pressed", String(on)); store.set("withText", on ? "1" : "0");
+    if (on) scrollDown();
+  }
+  setText(store.get("withText", "0") === "1");
+  el.textBtn.addEventListener("click", () => setText(!document.body.classList.contains("with-text")));
+  if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = fillVoiceOptions;   // algunos móviles las dan tarde
+
+  el.listenBtn.addEventListener("click", () => {
+    if (lector.on) { lector.stop(); voiceNote(""); }
+    else { hasVoice = true; voiceNote("phones"); player.unlock(); lector.start(lang, t("listen")); }
+    fillVoiceOptions();
+    showListening();
+  });
+  window.addEventListener("pagehide", () => { lector.stop(); tellListening(false, ""); voiceNote(""); showListening(); });
 
   for (const [code, name] of LANGS) {
     const o = document.createElement("option");
@@ -232,6 +626,11 @@
     el.empty.textContent = t("first");
     el.newerText.textContent = t("newer");
     el.origBtn.textContent = t("orig");
+    el.listenText.textContent = t("listen");
+    if (lector.lang !== lang) { hasVoice = true; voiceNote(""); el.caption.textContent = ""; natural = []; lector.cloud = false; lector.setLang(lang); }
+    el.voiceSel.setAttribute("aria-label", t("voice")); el.speedSel.setAttribute("aria-label", t("speed"));
+    el.textBtn.textContent = t("showtext");
+    fillVoiceOptions();
     document.title = t("title");
     if (lastState) state(lastState);
   }
@@ -240,6 +639,7 @@
   function ended() {
     token = ""; pin = ""; epoch = ""; joined = false;
     store.del("token"); store.del("epoch");
+    lector.stop(); lector.newEvent(); voiceNote(""); showListening();
     clearLines(); showNotice(false); showJoin(t("ended"));
   }
   function setStatus(kind, text) { el.dot.className = "dot " + kind; el.status.textContent = text; }
@@ -278,6 +678,8 @@
     item.text.textContent = m.pending ? "…" : m.text;
     item.mark.textContent = m.failed ? t("raw") : "";
     item.orig.textContent = m.orig && m.orig !== m.text ? m.orig : "";
+    // Lo que no se pudo traducir no se lee: sería alemán con voz de otro idioma
+    if (!item.pending && (!m.lang || m.lang === lang)) lector.push(m.seq, m.text, m.voice);
     if (follow) scrollDown(); else el.newer.style.display = "block";
   }
   // Hasta qué frase está todo recibido (para pedir solo lo que falte al reconectar)
@@ -316,8 +718,10 @@
       if (m.nosala) { hideJoin(); state("waiting"); schedule(3000); return; }
       if (!joined) { joined = true; hideJoin(); }
       if (m.token) { token = m.token; store.set("token", token); pin = ""; }
+      // Se cambió de idioma mientras llegaba esta respuesta: viene en el anterior, se pide otra vez
+      if (body.lang !== lang) { rev = 0; schedule(0); return; }
       if (m.epoch !== epoch || m.reset) {
-        if (m.epoch !== epoch) { epoch = m.epoch; store.set("epoch", epoch); }
+        if (m.epoch !== epoch) { lector.newEvent(); epoch = m.epoch; store.set("epoch", epoch); }
         clearLines();
       }
       for (const ln of m.lines || []) upsert(ln);
@@ -333,8 +737,8 @@
     }
   }
   function state(s) { lastState = s; s === "live" ? setStatus("live", t("live")) : setStatus("warn", t("waiting")); }
-  function showJoin(msg) { el.join.style.display = "block"; el.lines.style.display = "none"; el.joinMsg.textContent = msg || ""; setStatus("", t("off")); el.pin.focus(); }
-  function hideJoin() { el.join.style.display = "none"; el.lines.style.display = ""; }
+  function showJoin(msg) { document.body.classList.add("joining"); el.join.style.display = "block"; el.lines.style.display = "none"; el.joinMsg.textContent = msg || ""; setStatus("", t("off")); el.pin.focus(); }
+  function hideJoin() { document.body.classList.remove("joining"); el.join.style.display = "none"; el.lines.style.display = ""; }
   el.joinBtn.addEventListener("click", () => {
     pin = el.pin.value.trim();
     if (!pin) return;

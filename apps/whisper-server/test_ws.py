@@ -438,9 +438,8 @@ async def test_unir_frases_es_opcional():
         for _ in range(3):
             await op.send_bytes(_pcm(SIL, _voice(1.0), SIL))
             await asyncio.sleep(0.5)
-        first, _ = await _until(op, "final")
-        second, _ = await _until(op, "final")
-        assert first["text"] == "Und Jesus sprach zu ihnen: Folgt mir." and second["text"] == "Amen"
+        first, _ = await _until(op, "final")                     # todo junto cuando el predicador calla
+        assert first["text"] == "Und Jesus sprach zu ihnen: Folgt mir. Amen", first
 
 
 @_aio

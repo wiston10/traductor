@@ -115,6 +115,16 @@ def line(seq: int, text: str, lang: str, orig: str = "", pending: bool = False, 
     return m
 
 
+def voices(options: list[tuple[str, str, str]]) -> dict:
+    """Voces naturales que este móvil puede elegir en su idioma: [id, nombre, región] (ninguna = solo las suyas)."""
+    return _msg("voices", voices=[list(o) for o in options])
+
+
+def audio(seq: int, voice: str) -> dict:
+    """El audio de una frase: dónde está, o "" si la tiene que leer el móvil."""
+    return _msg("audio", seq=seq, voice=voice)
+
+
 def notice(code: str) -> dict:
     return _msg("notice", code=code)
 

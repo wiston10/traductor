@@ -43,6 +43,8 @@ from types import SimpleNamespace
 import numpy as np
 from aiohttp import WSCloseCode, WSMsgType, web
 
+import cloud_translate
+import cloud_voice
 import protocol as P
 import training_store as store
 from asr import (DEFAULT_MODEL, MLX_SWISS_PATH, Transcriber, drop_reason, echoes_prompt,  # noqa: F401
@@ -58,6 +60,7 @@ from pages import add_security_headers, page_response
 from room_state import RoomStateFile
 from rooms import BUSY_PENDING, Listener, Room, load_secret
 from segmenter import FRAME, SAMPLE_RATE, Segmenter  # noqa: F401
+from sentences import PATIENCE, Builder
 from supervise import supervise
 from translate import ALL_LANGUAGES, TranslationService, clean_targets, lazy_backend, load_hybrid, short_code
 
@@ -66,8 +69,6 @@ log = logging.getLogger("whisper-server")
 
 
 RESUME_GRACE = 20.0       # tras un corte, cuánto se espera a que la página del operador vuelva
-SENTENCE_END = re.compile(r"[.!?…][\"'»“”)\]]*$")
-
 
 # ---------------------------------------------------------------------------
 # Una conexión de la página (el operador / intérprete que envía audio)
@@ -82,7 +83,7 @@ class Session:
         self.dialect: Dialect = app["dialect"]
         self.metrics: Metrics = app["metrics"]
         self.health: Health = app["health"]
-        self.seg = Segmenter(args.partial_every, args.silence, args.max_seg, args.gate_db)
+        self.seg = Segmenter(args.partial_every, args.silence, args.max_seg, args.gate_db, args.min_seg)
         self.closed = asyncio.Event()
         self.active = False                           # ya es la página que transmite
         self.client = ""                              # qué página es (para reconocerla si se reconecta)
@@ -90,8 +91,7 @@ class Session:
         self.src = short_code(args.language)
         self.targets: list[str] = []
         self.previous = ""                            # última frase (contexto para Whisper)
-        self.carry: list[str] = []                    # trozos a la espera de un punto (--unir-frases)
-        self.carry_t: tuple[float, float | None] = (0.0, None)
+        self.builder = Builder(args.unir_frases, self.src)      # construye oraciones completas (--unir-frases)
         self.task: asyncio.Task | None = None
         self._lost_s = 0.0
 
@@ -127,7 +127,7 @@ class Session:
                 self.app["spawn"](current.ws.close())
                 # La misma página tras un corte: sigue con el audio que quedaba a medias
                 self.seg, self.recorder, self.previous = current.seg, current.recorder, current.previous
-                self.carry, self.carry_t = current.carry, current.carry_t
+                self.builder = current.builder
                 self.health.operator_reconnects += 1
                 log.info("La página del operador se reconectó")
             else:
@@ -186,21 +186,16 @@ class Session:
         text = self.dialect.apply(raw) if self.src == "de" else raw
         self.previous = text
         if self.args.unir_frases > 0:
-            if not self.carry:
-                self.carry_t = (time.monotonic(), t_first)
-            self.carry.append(text)
-            if not SENTENCE_END.search(text) and time.monotonic() - self.carry_t[0] < self.args.unir_frases:
-                await self.tell(P.partial(" ".join(self.carry)))
-            else:
-                await self.publish_carry(t_end)
+            await self.publish_ready(self.builder.add(text, time.monotonic(), t_end, t_first))
+            if self.builder.text:
+                await self.tell(P.partial(self.builder.text))
         else:
             await self.publish_text(text, t_end, t_first)
         await self.keep(audio, raw)       # se guarda lo que oyó Whisper, sin retoques
 
-    async def publish_carry(self, t_end: float | None = None) -> None:
-        if self.carry:
-            text, self.carry = " ".join(self.carry), []
-            await self.publish_text(text, t_end, self.carry_t[1])
+    async def publish_ready(self, blocks: list[tuple]) -> None:
+        for text, t_end, t_first in blocks:
+            await self.publish_text(text, t_end, t_first)
 
     async def publish_text(self, text: str, t_end: float | None, t_first: float | None) -> None:
         # La sala numera la frase, la manda a los móviles y encarga sus traducciones
@@ -249,8 +244,7 @@ class Session:
             self.health.voice(True)
         elif seg.idle:
             self.health.quiet()
-        if self.carry and time.monotonic() - self.carry_t[0] >= self.args.unir_frases:
-            await self.publish_carry()
+        await self.publish_ready(self.builder.due(time.monotonic(), quiet=seg.idle))
         # Si el modelo está ocupado, un parcial se salta; un final espera.
         if kind is None or (kind == "partial" and tr.lock.locked()):
             return
@@ -300,7 +294,7 @@ class Session:
                     await self.publish_final(audio, text)
             except Exception:  # noqa: BLE001
                 log.exception("Error al transcribir lo pendiente")
-        await self.publish_carry()
+        await self.publish_ready(self.builder.take())
         self.health.quiet()
 
     async def flush(self) -> None:
@@ -430,10 +424,21 @@ async def ws_listener(request: web.Request) -> web.WebSocketResponse:
             data = P.parse(msg.data)
             if data and data.get("type") == "lang":
                 await room.change_lang(device, str(data.get("lang", "")))
+            elif data and data.get("type") == "listen":
+                room.listen(device, data.get("on") is True, str(data.get("voice", "")))
     finally:
         await room.remove_listener(device, me)
         log.info("Oyente desconectado · %d en la sala", len(room.listeners))
     return ws
+
+
+async def voice_audio(request: web.Request) -> web.Response:
+    """El audio de una frase. Su dirección es secreta: solo la conocen los móviles que entraron en la sala."""
+    cloud = request.app["room"].cloud
+    data = cloud.audio.get(request.match_info["id"]) if cloud else None
+    if data is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
 def public_url(app: web.Application) -> tuple[str, bool]:
@@ -458,11 +463,14 @@ async def api_room(request: web.Request) -> web.Response:
     room: Room = request.app["room"]
     base, reachable = public_url(request.app)
     bridge = request.app.get("bridge")
+    azure = room.translator.backend if room.translator else None
     if bridge:
         base, reachable = bridge.base, True
     return web.json_response({**room.stats(), "url": join_url(request.app), "base": base,
                               "reachable": reachable,
                               "bridge": {"ok": bridge.ok, "url": bridge.base} if bridge else None,
+                              "voice": room.cloud.stats() if room.cloud else None,
+                              "azure": azure.stats() if isinstance(azure, cloud_translate.AzureBackend) else None,
                               "languages": {k: v[1] for k, v in ALL_LANGUAGES.items()}})
 
 
@@ -760,6 +768,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "definitivas. Medido en un MacBook Air M3: con provisionales, 1 min de voz pedía "
                              "~78 s de cálculo y se quedaba atrás; sin ellos, ~30 s. Activar en Mac potentes: 1.0")
     parser.add_argument("--silence", type=float, default=0.5, help="Pausa (s) que cierra una frase")
+    parser.add_argument("--min-seg", type=float, default=0.0,
+                        help="No cortar en una pausa antes de estos segundos, salvo que dure 2 s: trozos más enteros")
     parser.add_argument("--max-seg", type=float, default=6.0,
                         help="Duración máxima (s) de un segmento si el predicador no hace pausas")
     parser.add_argument("--gate-db", type=float, default=-50.0,
@@ -776,6 +786,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "hacer que Whisper invente listas de palabras. Medir con evaluate.py --vocab")
     parser.add_argument("--translate", choices=("auto", "ct2", "transformers", "off", "fake"), default="auto",
                         help="Traducción NLLB en el servidor. auto = si está instalada (bash tools/setup_nllb.sh)")
+    parser.add_argument("--traducir-con", choices=("mac", "azure"), default="mac",
+                        help="azure = traductor de Microsoft: envía el TEXTO de la prédica (no el audio); "
+                             "si falla, traduce el Mac")
+    parser.add_argument("--traductor-region", default="switzerlandwest", help="Región del recurso Traductor de Azure")
     parser.add_argument("--mt-beams", type=int, default=1,
                         help="Búsqueda de la traducción. 1 = medido en un M3: 14 idiomas en 1,9 s por frase "
                              "(con 2: 3,1 s)")
@@ -812,8 +826,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--whisper-en-hilo", action="store_true",
                         help="Whisper dentro del servidor, como antes: si se cuelga no se puede reiniciar solo")
     parser.add_argument("--unir-frases", type=float, default=0.0, metavar="SEG",
-                        help="Unir trozos hasta que haya un punto, esperando como mucho SEG segundos: la traducción "
-                             "tiene la frase entera, pero llega más tarde. 0 = apagado. Medir antes de usarlo (p. ej. 8)")
+                        help="Esperar hasta SEG segundos por si la frase continúa y traducirla entera: mejor "
+                             "traducción, algo más tarde. 0 = apagado (la sala para móviles arranca con 5)")
+    parser.add_argument("--voz", choices=("off", "azure"), default="off",
+                        help="azure = voces naturales para los oyentes: envía a Microsoft el TEXTO traducido (no el audio)")
+    parser.add_argument("--voz-region", default="switzerlandnorth", help="Región del recurso de Voz de Azure")
+    parser.add_argument("--voz-limite", type=int, default=cloud_voice.MONTH_LIMIT, metavar="CARACTERES",
+                        help="Caracteres al mes que se pueden gastar en Azure; después, la voz del móvil")
     parser.add_argument("--caducidad-dias", type=int, default=0, metavar="DÍAS",
                         help="Al arrancar, BORRAR las frases guardadas para entrenamiento de hace más de DÍAS. "
                              "0 = no borrar nunca (por defecto)")
@@ -880,6 +899,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
                                device=args.mt_device)
         if getattr(args, "llm_langs", "") and args.translate not in ("off", "fake"):
             backend = load_hybrid(backend, args.llm_langs, args.llm_model, args.llm_timeout)
+        backend = cloud_translate.build(args, backend, Path(args.data_dir).resolve().parent)
         translator = TranslationService(backend) if backend else None
     app["translator"] = translator
     # Secreto para firmar los pases de los móviles: junto a la carpeta de datos, fuera de git
@@ -905,12 +925,12 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         log.info("Dialecto: %d palabras revisadas → alemán estándar", len(app["dialect"]))
     app["data_dir"] = Path(args.data_dir)
     app["idea"] = IdeaClient(args.idea_model, input_mode=args.idea_input)
-    app["health"] = Health()
+    app["health"] = Health(wait=args.unir_frases * PATIENCE, longer=args.max_seg - 6.0)
     app["metrics"] = Metrics(metrics_dir or HERE / "metrics", enabled=not args.no_metrics)
     app["metrics"].log("start", model=args.model, engine=args.engine, audio_ctx=args.audio_ctx,
                        idea_model=args.idea_model, idea_input=args.idea_input, max_seg=args.max_seg,
                        partial_every=args.partial_every, vocab=bool(args.vocab), beam=args.beam,
-                       context=args.context, gate_db=args.gate_db,
+                       context=args.context, gate_db=args.gate_db, unir=args.unir_frases, min_seg=args.min_seg,
                        translate=translator.name if translator else "off")
 
     app.router.add_get("/", index)
@@ -918,6 +938,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
     app.router.add_get("/ws/oyente", ws_listener)
     app.router.add_get("/oyente", oyente)
     app.router.add_get("/sala", sala)
+    app.router.add_get("/voz/{id}", voice_audio)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/api/comprobar", api_check)
     app.router.add_get("/api/room", api_room)
@@ -940,6 +961,7 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         app.router.add_static("/js", app["web_dir"] / "js", show_index=False)
 
     metrics, health, room = app["metrics"], app["health"], app["room"]
+    room.set_cloud(cloud_voice.build(args, private))
 
     def on_latency(secs: float, n: int) -> None:
         metrics.log("latency", ms=round(secs * 1000), langs=n)
@@ -991,6 +1013,8 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         spawn(supervise("latido", _pulse, lambda name, _exc: health.error(name)))
         spawn(_load())
         spawn(_load_translator())
+        if room.cloud:
+            spawn(room.cloud.load_voices())
 
     async def _shutdown(app_: web.Application) -> None:
         """Al parar el servidor: cerrar las conexiones ya, sin esperar a que cada móvil conteste."""
@@ -1007,6 +1031,8 @@ def build_app(args: argparse.Namespace, transcriber=None, translator: Translatio
         if app_["bridge"]:
             await app_["bridge"].stop()
         await app_["idea"].close()
+        if room.cloud:
+            await room.cloud.close()
         await asyncio.to_thread(app_["transcriber"].close)
     app.on_startup.append(_start_room)
     app.on_shutdown.append(_shutdown)
