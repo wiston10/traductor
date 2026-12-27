@@ -18,7 +18,7 @@ La herramienta **no** debe ser imprescindible: si falla, nadie lo nota.
 - [ ] Chrome: **http://localhost:8765**
   - Idiomas: **Alemán (Suiza)** → **Español**
   - Voz: **En este ordenador (Whisper, privado)** · Audio: **De la transmisión** o **Micrófono**
-  - Ver: **Traducción + 💡 idea** · Lectura: ~170 pal/min · Línea guía activada
+  - Ver: **Traducción e idea** · Lectura: ~170 pal/min · Línea guía activada
   - (opcional, con permiso) **Guardar para entrenamiento**
 - [ ] Prueba de 1 minuto con el audio real (alabanza o anuncios): aparece texto y traducción.
 

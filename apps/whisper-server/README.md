@@ -251,7 +251,7 @@ teniendo en cuenta las frases anteriores. No sustituye a la traducción literal:
    ```
    Importante: usa un modelo **sin razonamiento**. `qwen3:4b` «piensa en voz alta» en inglés
    antes de responder (probado: ~7 s por idea y sin respuesta útil); no sirve en directo.
-2. Arranca el servidor como siempre. En el apuntador, **Ver:** «Traducción + 💡 idea» o «Solo 💡 ideas».
+2. Arranca el servidor como siempre. En el apuntador, **Ver:** «Traducción e idea» o «Solo ideas».
 3. Mide en tu Mac cuánto tarda y qué escribe:
    ```bash
    .venv/bin/python bench_idea.py                     # con gemma3:4b
