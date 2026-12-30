@@ -9,13 +9,14 @@
 <script src="js/glosario.js"></script>
 <script src="js/enlace.js"></script>
 <style>
+  /* Los mismos colores que ve el oyente en su móvil */
   :root {
     color-scheme: dark;
-    --bg: #141415; --panel: #19191b; --raised: #232325; --hover: #2c2c2f; --field: #0f0f10;
-    --line: rgba(237,237,237,.08); --edge: rgba(237,237,237,.14);
-    --text: #ededed; --soft: #a1a1a6; --muted: #8e8e94;
-    --accent: #f0a63a; --on-accent: #1a1205; --tint: rgba(240,166,58,.2);
-    --warn: #f0a63a; --err: #f0686c; --ok: #4cc38a; --errbg: #4a1d1f;
+    --bg: #0f2a32; --panel: #173943; --raised: #20495a; --hover: #2a5a6c; --field: #0b2028;
+    --line: rgba(214,234,239,.14); --edge: rgba(214,234,239,.28);
+    --text: #fff; --soft: #b9d9e3; --muted: #93bac7;
+    --accent: #d6eaef; --on-accent: #0f2a32; --guide-c: #ff8044; --tint: rgba(255,128,68,.26);
+    --warn: #ffb08c; --err: #ffa3a3; --ok: #5fd0b0; --errbg: #6b2430; --on-err: #3a0d12;
     --ease: cubic-bezier(.22,1,.36,1);
     --fs: 44px;
   }
@@ -26,63 +27,100 @@
   .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
     stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
   /* Todos los controles: misma altura, mismo borde */
-  button, select, input[type=text], input[type=url], input[type=number] { font: inherit; font-size: 14px; height: 36px;
-    color: var(--text); border: 1px solid var(--edge); border-radius: 8px; padding: 0 12px; }
+  button, select, input[type=text], input[type=url], input[type=number] { font: inherit; font-size: 15px; height: 40px;
+    color: var(--text); border: 1px solid var(--edge); border-radius: 100px; padding: 0 16px; }
   button, select { background-color: var(--raised); cursor: pointer; }
   input[type=text], input[type=url], input[type=number], textarea { background: var(--field); }
   button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
     transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
   button:hover:not(:disabled), select:hover { background-color: var(--hover); }
   button:disabled { opacity: .5; cursor: default; }
+  select { appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis;
+    background: var(--raised) no-repeat right 14px center / 16px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9d9e3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+  select option { background: var(--panel); color: var(--text); }
   ::placeholder { color: var(--muted); opacity: 1; }
   input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
   input[type=range] { accent-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   a { color: var(--text); text-decoration-color: var(--muted); text-underline-offset: 3px; }
-  /* ---------- barras ---------- */
-  header, #linkbar, #readbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px;
-    background: var(--panel); border-bottom: 1px solid var(--line); font-size: 14px; }
-  #linkbar, #readbar { color: var(--soft); }
-  #linkbar label, #readbar label { display: inline-flex; gap: 8px; align-items: center; }
-  /* Entre grupos hay más aire que dentro de cada grupo */
-  #toggle, #smaller, #catchup, #export { margin-left: 16px; }
-  #linkbar { column-gap: 20px; }
-  #openStream, #closeStream { margin-left: -12px; }
-  #readbar { column-gap: 24px; }
-  #toggle { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; min-width: 120px; }
-  #toggle:hover:not(:disabled) { background: #f6b758; }
-  #toggle.running { background: var(--err); border-color: var(--err); color: #1c0808; }
-  #toggle.running:hover:not(:disabled) { background: #f58588; }
-  #toggle .ico { fill: currentColor; }
-  #swap, #fullscreen, #closeStream { width: 36px; padding: 0; }
-  #smaller, #bigger { width: 44px; padding: 0; }
-  /* Anchos fijos: los textos que pone el programa no mueven lo demás al cargar */
-  #srcLang, #tgtLang { width: 188px; }
+  /* ---------- barra ----------
+     Tres momentos (body[data-modo]): «inicio» prepara, «directo» lee y «parado» conserva el texto.
+     Cada control existe una sola vez; setModo() lo lleva al sitio que toca */
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 64px; padding: 12px 24px; font-size: 15px;
+    border-bottom: 1px solid var(--line); }
+  body[data-modo=inicio] header { border-bottom-color: transparent; }
+  header h1 { font-size: 16px; font-weight: 700; margin: 0; }
+  body:not([data-modo=inicio]) header h1, body[data-modo=inicio] .leer { display: none !important; }
+  .leer { display: flex; align-items: center; gap: 8px; margin-left: 16px; }
+  .leer label { display: inline-flex; gap: 12px; align-items: center; color: var(--soft); }
+  #readWpm { width: 144px; height: 40px; margin: 0; }
   #readWpmLabel { display: inline-block; min-width: 92px; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
-  #catchup { min-width: 92px; font-variant-numeric: tabular-nums; }
-  #catchup.behind { background: var(--warn); border-color: var(--warn); color: var(--on-accent); font-weight: 600; }
-  #status { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--soft); }
+  #toggle { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; min-width: 128px; }
+  #toggle:hover:not(:disabled) { background: #fff; }
+  #toggle.running { background: var(--err); border-color: var(--err); color: var(--on-err); }
+  #toggle.running:hover:not(:disabled) { background: #ffbcbc; }
+  #toggle .ico { fill: currentColor; }
+  #swap, #fullscreen, #closeStream { width: 40px; padding: 0; flex: none; }
+  #smaller, #bigger { width: 48px; padding: 0; }
+  #catchup { min-width: 104px; font-variant-numeric: tabular-nums; }
+  #catchup.behind { background: var(--warn); border-color: var(--warn); color: var(--on-accent); font-weight: 700; }
+  .estado { margin-left: auto; display: flex; align-items: center; gap: 16px; min-width: 0; }
+  #status { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
   #status.live .dot { background: var(--ok); }
   #status.warn .dot { background: var(--warn); }
   #status.err .dot { background: var(--err); }
   #status.warn, #status.err { color: var(--text); }
-  .chip { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px;
-    background: var(--raised); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 100px;
+    background: var(--errbg); white-space: nowrap; }
   .chip[hidden] { display: none; }
-  #recChip { background: var(--errbg); }
-  #recChip .dot { background: var(--err); }
-  #linkbar input[type=url] { flex: 1; min-width: 240px; }
-  #linkbar a { display: inline-flex; align-items: center; gap: 8px; height: 36px; color: var(--text); text-decoration: none; }
-  #linkbar a:hover { text-decoration: underline; }
-  #linkbar b { font-weight: 500; font-variant-numeric: tabular-nums; }
-  #saveWrap.disabled { opacity: .45; }
-  #readbar input[type=range] { width: 160px; }
-  #readbar #guidePos { width: 112px; }
-  /* En directo solo queda lo que hace falta; «Ajustes» enseña el resto.
-     Con !important porque las barras tienen su propio display y si no ganarían a esta regla */
-  body.directo:not(.todo) .cfg { display: none !important; }
-  body.directo:not(.todo) #toggle { margin-left: 0; }
+  .chip .dot { background: var(--err); }
+  #salaLink { display: inline-flex; align-items: center; gap: 8px; height: 40px; text-decoration: none; white-space: nowrap; }
+  #salaLink:hover { text-decoration: underline; }
+  #salaLink b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  #openSettings[aria-expanded=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .hueco { display: contents; }
+
+  /* ---------- preparar ---------- */
+  #inicio { flex: 1; overflow-y: auto; display: flex; flex-direction: column; padding: 24px; }
+  body:not([data-modo=inicio]) #inicio, body[data-modo=inicio] :is(#source, #ideaPanel, #targetWrap) { display: none !important; }
+  #prep { width: 100%; max-width: 760px; margin: auto; display: flex; flex-direction: column; gap: 32px; }
+  #campos { display: flex; flex-direction: column; gap: 24px; }
+  .campo { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .campo > label { color: var(--soft); font-size: 15px; }
+  .idiomas { display: flex; gap: 24px; align-items: flex-end; }
+  .fila { display: flex; gap: 8px; }
+  .fila input { flex: 1; min-width: 0; }
+  #layout:not(.with-video) #closeStream { display: none; }
+  .voz { margin: 0; color: var(--soft); font-size: 15px; line-height: 24px; }
+  .voz.fuera { color: var(--warn); }
+  .enlace { display: inline; height: auto; padding: 0; border: 0; border-radius: 4px; background: none; font-size: inherit;
+    text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+  .enlace:hover:not(:disabled) { background: none; text-decoration-color: currentColor; }
+  #revision p { margin: 0; }
+  /* Preparando, los idiomas mandan: es lo que hay que mirar dos veces antes de empezar */
+  #prep .idiomas select { field-sizing: content; max-width: 100%; height: 64px; padding: 0 44px 0 0; border: 0; border-radius: 8px;
+    font-size: 48px; line-height: 64px; font-weight: 800; letter-spacing: -.02em; text-overflow: ellipsis;
+    background-color: transparent; background-position: right 8px center; background-size: 24px; }
+  #prep .idiomas select:hover { color: var(--accent); }
+  #prep .idiomas select option { font-size: 16px; font-weight: 400; background: var(--panel); color: var(--text); }
+  #prep #swap { width: 48px; height: 48px; margin-bottom: 8px; }
+  #prep :is(#audioSource, #streamUrl, #openStream) { height: 48px; font-size: 16px; }
+  #prep #closeStream { width: 48px; height: 48px; }
+  #prep .dos { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+  #prep #toggle { height: 64px; padding: 0 48px; font-size: 20px; align-self: flex-start; }
+  #prep #toggle .ico { width: 20px; height: 20px; }
+  main { container-type: inline-size; }
+  @container (max-width: 700px) {
+    #prep .idiomas { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
+    #prep .idiomas .campo:first-child { grid-area: 1 / 1; }
+    #prep .idiomas .campo:last-child { grid-area: 2 / 1; }
+    #prep #swap { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; }
+    #prep #swap .ico { transform: rotate(90deg); }
+    #prep .idiomas select { font-size: 36px; height: 48px; line-height: 48px; justify-self: start; align-self: flex-start; }
+    #prep .dos { grid-template-columns: minmax(0, 1fr); }
+    #prep #toggle { align-self: stretch; }
+  }
 
   /* ---------- avisos ---------- */
   #banner { display: none; align-items: center; gap: 12px; padding: 12px 16px; background: var(--raised);
@@ -91,27 +129,39 @@
   #banner .ico { color: var(--warn); }
   #banner.alert { background: var(--errbg); color: #fff; font-size: 18px; line-height: 24px; font-weight: 500; }
   #banner.alert .ico { color: #fff; width: 20px; height: 20px; }
-  #banner button { background: var(--text); color: #171717; border: 0; }
+  #banner button { background: var(--text); color: var(--on-accent); border: 0; }
   #banner button:hover { background: #fff; }
 
   /* ---------- ajustes ---------- */
-  #settings { display: none; padding: 0 16px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
-    font-size: 14px; line-height: 20px; }
-  #settings.open { display: block; max-height: 60vh; overflow-y: auto; }
-  #settings h2 { font-size: 16px; font-weight: 500; margin: 24px 0 8px; }
-  #settings p { margin: 8px 0; }
+  #settings { display: none; flex: 0 0 440px; overflow-y: auto; padding: 0 24px 32px; background: var(--panel);
+    font-size: 15px; line-height: 22px; }
+  #settings.open { display: block; }
+  #settings h2 { font-size: 18px; line-height: 24px; font-weight: 700; margin: 32px 0 12px; }
+  #settings h2 .hint { font-size: 14px; }
+  #settings p { margin: 12px 0; }
   #settings details { margin: 12px 0; }
   #settings summary { cursor: pointer; padding: 8px 0; }
-  #settings label { display: inline-flex; gap: 8px; align-items: center; margin-right: 16px; vertical-align: middle; }
+  #settings label.linea { display: flex; gap: 12px; align-items: center; min-height: 40px; }
+  #settings label.linea :is(select, input[type=range]) { flex: 1; min-width: 0; }
+  #settings .campo select { width: 100%; }
+  #settings .idiomas { gap: 8px; }
+  #settings .idiomas .campo { flex: 1; }
+  #settings #swap { margin-bottom: 12px; }
+  #settings .campo { margin: 12px 0; }
+  #settings #campos { gap: 0; }
+  body[data-modo=inicio] #ajustesCulto, body:not([data-modo=directo]) #ajustesTexto { display: none; }
+  #saveWrap.disabled { opacity: .45; }
+  #corregirLink { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }
   #settings textarea { width: 100%; min-height: 160px; font: 14px/20px ui-monospace, Menlo, monospace;
-    color: var(--text); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 12px; }
-  #interimMs { width: 84px; }
-  #whisperUrl { width: 280px; }
+    color: var(--text); border: 1px solid var(--edge); border-radius: 16px; padding: 12px 16px; }
+  #interimMs { width: 92px; }
+  #whisperUrl { width: 100%; }
   #terms { border-collapse: collapse; width: 100%; max-width: 760px; }
   #terms th { text-align: left; font-weight: 400; color: var(--soft); padding: 4px 8px 4px 0; }
   #terms td { padding: 4px 8px 4px 0; }
+  #acciones { display: flex; gap: 8px; }
   #terms input { width: 100%; }
-  #terms button { width: 36px; padding: 0; }
+  #terms button { width: 40px; padding: 0; }
   #checks { list-style: none; padding: 0; margin: 8px 0; }
   #checks li { display: flex; gap: 8px; padding: 4px 0; }
   #checks .ico { margin-top: 2px; }
@@ -127,7 +177,7 @@
     color: var(--muted); font-size: calc(var(--fs) * 0.45); line-height: 1.35;
     border-bottom: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; }
   #source:empty { display: none; }
-  #source .now { color: #c9c9cd; }
+  #source .now { color: var(--accent); }
   #targetWrap { flex: 1; position: relative; min-height: 0; display: flex; }
   #target { flex: 1; min-width: 0; overflow-y: auto; padding: 0 24px; font-size: var(--fs); line-height: 1.35; }
   #target::before { content: ""; display: block; height: var(--pad-top, 16px); }
@@ -136,19 +186,19 @@
   .seg.now { color: #fff; }
   .seg.old { opacity: .5; }
   .seg.interim { color: var(--soft); }
-  .seg.untranslated { color: #f5cf96; }
+  .seg.untranslated { color: #ffd2bd; }
   .seg .mark { font-size: .45em; vertical-align: middle; margin-right: .5em; padding: 4px 8px; border-radius: 6px;
-    background: var(--tint); color: #f5cf96; white-space: nowrap; }
+    background: var(--tint); color: #ffd2bd; white-space: nowrap; }
   .w-cur { background: var(--tint); border-radius: 4px; box-shadow: 0 0 0 2px var(--tint); }
   .empty { color: var(--soft); font-size: 22px; }
-  /* Línea guía de lectura: la firma de la página, el único ámbar mientras se lee */
+  /* Línea guía de lectura: la firma de la página, el único naranja mientras se lee */
   #guide { position: absolute; left: 0; right: 0; top: var(--guide, 45%); height: 0; pointer-events: none;
-    border-top: 2px solid var(--accent); z-index: 2; }
+    border-top: 2px solid var(--guide-c); z-index: 2; }
   #guide.hidden { display: none; }
   #guide::before { content: ""; position: absolute; left: 0; right: 0; top: calc(-1 * var(--fs) * 1.45);
-    height: calc(var(--fs) * 1.45); background: rgba(240,166,58,.06); }
+    height: calc(var(--fs) * 1.45); background: rgba(255,128,68,.08); }
   #guideHandle { position: absolute; right: 8px; top: -15px; width: 28px; height: 28px; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent);
+    display: flex; align-items: center; justify-content: center; background: var(--guide-c); color: var(--on-accent);
     pointer-events: auto; cursor: ns-resize; user-select: none; touch-action: none; }
   #ideaPanel { display: none; flex: 0 0 auto; max-height: 30vh; overflow: hidden; padding: 12px 24px;
     border-bottom: 1px solid var(--line); background: var(--panel); flex-direction: column; justify-content: flex-end; }
@@ -162,7 +212,7 @@
   .idea .ms { font-size: 12px; color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }
 
   /* ---------- vídeo al lado ---------- */
-  #layout { flex: 1; display: flex; min-height: 0; }
+  #layout { position: relative; flex: 1; display: flex; min-height: 0; }
   #videoPane { display: none; flex: 0 0 var(--video-w, 45%); background: #000; border-right: 1px solid var(--line);
     flex-direction: column; min-width: 200px; }
   #layout.with-video #videoPane { display: flex; }
@@ -170,14 +220,48 @@
   #videoPane .hint { padding: 8px 12px; font-size: 12px; line-height: 16px; margin: 0; }
   #splitter { display: none; flex: 0 0 8px; cursor: col-resize; background: var(--raised); touch-action: none; }
   #layout.with-video #splitter { display: block; }
+  /* Sin sitio para tres columnas, los ajustes se abren encima del texto */
+  @media (max-width: 1100px) {
+    #settings { position: absolute; inset: 0 0 0 auto; width: min(440px, 100%); z-index: 3; }
+  }
   @media (max-width: 800px) {
     #layout.with-video { flex-direction: column; }
     #videoPane { flex: 0 0 35vh; border-right: 0; border-bottom: 1px solid var(--line); }
     #layout.with-video #splitter { display: none; }
   }
+  @media (max-width: 1200px) {
+    .leer .nom { display: none; }
+    #readWpm { width: 104px; }
+    body[data-modo=parado] .leer label { display: none; }   /* sin voz nueva, basta con «Al día» */
+  }
+  @media (max-width: 600px) {
+    button:not(.enlace), select, input[type=text], input[type=url], input[type=number] { height: 44px; font-size: 16px; }
+    header { padding: 8px 16px; }
+    header h1 { flex: 1; }
+    .leer { margin-left: 0; }
+    #smaller, #bigger, #fullscreen { width: 44px; }
+    /* Preparando: nombre y Ajustes arriba, estado debajo.
+       Leyendo, tres filas: parar y Ajustes; letra, ritmo y Al día; estado y pantalla completa */
+    #openSettings { order: 1; }
+    .estado { order: 4; flex: 1 1 calc(100% - 52px); margin: 0; justify-content: space-between; font-size: 14px; }
+    body:not([data-modo=inicio]) #toggle { flex: 1 1 calc(100% - 104px); min-width: 0; }
+    #acciones { order: 2; flex: 1 1 100%; }
+    #acciones button { flex: 1; }
+    .leer { display: contents; }
+    .leer > * { order: 3; }
+    .leer label { flex: 1 1 56px; min-width: 0; }
+    .leer .nom, #readWpmLabel { display: none; }
+    #readWpm { flex: 1; width: 100%; min-width: 0; height: 44px; }
+    #catchup { min-width: 0; padding: 0 12px; }
+    #fullscreen { order: 5; }
+    #inicio { padding: 16px; }
+    #target, #source, #ideaPanel { padding-inline: 16px; }
+    .idiomas select, .fila input { min-width: 0; }
+    #settings { padding: 0 16px 32px; }
+  }
 </style>
 </head>
-<body>
+<body data-modo="inicio">
 <!-- Iconos de lucide (licencia ISC), dentro de la página para que funcione sin internet -->
 <svg style="display:none" aria-hidden="true">
   <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
@@ -195,28 +279,107 @@
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
 </svg>
 <header>
-  <h1 class="sr">Apuntador de interpretación</h1>
-  <select id="srcLang" class="cfg" title="Idioma del predicador" aria-label="Idioma del predicador"></select>
-  <button id="swap" class="cfg" title="Invertir idiomas" aria-label="Invertir idiomas"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg></button>
-  <select id="tgtLang" class="cfg" title="Idioma de la traducción" aria-label="Idioma de la traducción"></select>
-  <button id="toggle"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Empezar</button>
-  <button id="clear" class="cfg" title="Borrar pantalla">Borrar</button>
-  <button id="smaller" title="Letra más pequeña" aria-label="Letra más pequeña">A−</button>
-  <button id="bigger" title="Letra más grande" aria-label="Letra más grande">A+</button>
-  <button id="catchup" title="Mostrar de golpe todo lo pendiente (tecla Fin)">Al día</button>
-  <button id="fullscreen" title="Pantalla completa" aria-label="Pantalla completa"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button>
-  <button id="export" class="cfg" title="Descargar transcripción">Descargar</button>
+  <h1>Apuntador</h1>
+  <span id="enBarra" class="hueco"></span>
+  <span id="accionesBarra" class="hueco"></span>
+  <div class="leer">
+    <button id="smaller" title="Letra más pequeña" aria-label="Letra más pequeña">A−</button>
+    <button id="bigger" title="Letra más grande" aria-label="Letra más grande">A+</button>
+    <label title="A qué ritmo aparece el texto traducido"><span class="nom">Lectura</span>
+      <input type="range" id="readWpm" min="60" max="420" step="10" aria-label="Ritmo de lectura">
+      <span id="readWpmLabel"></span></label>
+    <button id="catchup" title="Mostrar de golpe todo lo pendiente (tecla Fin)">Al día</button>
+    <button id="fullscreen" title="Pantalla completa" aria-label="Pantalla completa"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button>
+  </div>
+  <div class="estado">
+    <span id="recChip" class="chip" hidden><span class="dot"></span>Guardando el audio</span>
+    <span id="status" role="status"><span class="dot"></span><span id="statusText">Listo</span></span>
+    <a href="/sala" target="_blank" id="salaLink" title="Código QR y PIN para que los oyentes sigan la prédica en su móvil"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>Sala <b id="roomInfo"></b></a>
+  </div>
   <button id="openSettings" aria-expanded="false" aria-controls="settings">Ajustes</button>
-  <span id="recChip" class="chip" hidden><span class="dot"></span>Guardando el audio</span>
-  <span id="roomChip" class="chip" hidden title="Móviles conectados"></span>
-  <span id="status" role="status"><span class="dot"></span><span id="statusText">Listo</span></span>
 </header>
 <div id="banner" role="alert"></div>
-<section id="settings" aria-label="Ajustes">
-  <h2>Antes de empezar</h2>
-  <p><button id="runCheck">Comprobar que todo está listo</button>
-    <span class="hint">Micrófono, reconocimiento de voz, traducción, móviles, memoria y disco.</span></p>
-  <ul id="checks" aria-live="polite"></ul>
+<div id="layout">
+  <div id="videoPane">
+    <iframe id="videoFrame" title="Transmisión en vivo" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-forms" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <p class="hint">Si el video no carga, esa página no permite mostrarse dentro de otra: ábrela en otra pestaña y elige esa pestaña al compartir el audio.</p>
+  </div>
+  <div id="splitter" title="Arrastra para cambiar el tamaño"></div>
+  <main>
+    <section id="inicio" aria-label="Preparar la traducción">
+      <div id="prep">
+        <div id="camposInicio" class="hueco">
+          <div id="campos">
+            <div class="idiomas">
+              <div class="campo"><label for="srcLang">Predica en</label><select id="srcLang"></select></div>
+              <button id="swap" title="Invertir idiomas" aria-label="Invertir idiomas"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg></button>
+              <div class="campo"><label for="tgtLang">Traducir a</label><select id="tgtLang"></select></div>
+            </div>
+            <div class="dos">
+              <div class="campo"><label for="audioSource">Audio</label>
+                <select id="audioSource">
+                  <option value="tab">De la transmisión (esta pestaña)</option>
+                  <option value="mic">Micrófono</option>
+                </select></div>
+              <div class="campo"><label for="streamUrl">Enlace del directo (opcional)</label>
+                <div class="fila"><input type="url" id="streamUrl" placeholder="https://…">
+                  <button id="openStream">Mostrar al lado</button>
+                  <button id="closeStream" title="Quitar el video" aria-label="Quitar el video"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></div>
+            </div>
+          </div>
+        </div>
+        <div id="enInicio" class="hueco"><button id="toggle"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Empezar</button></div>
+        <p class="voz" id="voz"><span id="vozNota"></span> <button id="cambiarVoz" class="enlace">Cambiar</button></p>
+        <div id="revisionInicio" class="hueco">
+          <div id="revision">
+            <p><button id="runCheck">Comprobar que todo está listo</button></p>
+            <ul id="checks" aria-live="polite"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div id="spoken" class="sr" aria-live="polite" aria-label="Traducción"></div>
+    <div id="source"></div>
+    <div id="ideaPanel"></div>
+    <div id="targetWrap">
+      <div id="target"></div>
+      <div id="guide"><div id="guideHandle" title="Arrastra para mover la línea"><svg class="ico" aria-hidden="true"><use href="#i-updown"/></svg></div></div>
+    </div>
+  </main>
+  <section id="settings" aria-label="Ajustes">
+    <div id="ajustesTexto">
+      <h2>Texto de esta prédica</h2>
+      <div id="accionesAjustes"><div id="acciones">
+        <button id="export" title="Descargar transcripción">Descargar</button>
+        <button id="clear" title="Borrar pantalla">Borrar</button>
+      </div></div>
+    </div>
+    <div id="ajustesCulto">
+      <h2>Idiomas y audio</h2>
+      <div id="camposAjustes" class="hueco"></div>
+      <div id="revisionAjustes" class="hueco"></div>
+    </div>
+    <h2>Lectura</h2>
+    <label class="linea" title="Si te quedas atrás, el texto acelera un poco hasta alcanzar el directo">
+      <input type="checkbox" id="autoCatch"> Acelerar si me retraso</label>
+    <label class="linea"><input type="checkbox" id="guideOn"> Línea guía</label>
+    <label class="linea" title="Altura de la línea guía">Altura
+      <input type="range" id="guidePos" min="15" max="85" step="1"></label>
+    <label class="linea" title="«Idea»: un modelo de lenguaje local resume en una frase lo que se está diciendo (necesita Ollama)">Ver
+    <select id="viewMode">
+      <option value="literal">Traducción</option>
+      <option value="both">Traducción e idea</option>
+      <option value="ideas">Solo ideas</option>
+    </select></label>
+    <h2>Voz</h2>
+    <div class="campo"><label for="engine">Quién reconoce la voz</label>
+  <select id="engine" title="Motor de reconocimiento de voz">
+    <option value="whisper">En este ordenador (Whisper, privado)</option>
+    <option value="chrome">Chrome (envía el audio a Google)</option>
+  </select></div>
+    <label class="linea" id="saveWrap" title="Guarda en este Mac el audio y el texto de cada frase para corregirlos y entrenar el modelo (solo motor Whisper)">
+      <input type="checkbox" id="saveTraining"><span>Guardar para entrenamiento <span id="savedInfo"></span></span></label>
+    <a href="/corregir" target="_blank" id="corregirLink" title="Abrir la herramienta para corregir transcripciones">Corregir transcripciones<svg class="ico" aria-hidden="true"><use href="#i-out"/></svg></a>
   <h2>Tus términos <span class="hint" id="termsPair"></span></h2>
   <p class="hint">Nombres de vuestra iglesia, predicadores, lugares… Siempre se traducirán así, también en los móviles.</p>
   <table id="terms">
@@ -225,7 +388,7 @@
   </table>
   <p><button id="addTerm"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Añadir término</button></p>
   <p>
-    <label><input type="checkbox" id="useBuiltin" checked> Usar el glosario bíblico incorporado (libros, nombres y términos de iglesia)</label>
+    <label class="linea"><input type="checkbox" id="useBuiltin" checked> Usar el glosario bíblico incorporado (libros, nombres y términos de iglesia)</label>
     <span class="hint" id="glossaryInfo"></span>
   </p>
   <details>
@@ -236,65 +399,11 @@
     <textarea id="glossary" spellcheck="false"></textarea>
   </details>
   <h2>Avanzado</h2>
-  <p>
-    <label><input type="checkbox" id="liveInterim" checked> Traducir mientras habla (más rápido; el texto gris puede cambiar)</label>
-    <label>Cada <input type="number" id="interimMs" min="150" max="3000" step="50"> ms</label>
-  </p>
-  <p>
-    <label>Dirección del servidor: <input type="text" id="whisperUrl"></label>
-    <span class="hint">Normalmente no hay que tocarla. El servidor se arranca con <code>npm start</code>.</span>
-  </p>
-</section>
-<div id="linkbar" class="cfg">
-  <input type="url" id="streamUrl" aria-label="Enlace de la transmisión en vivo" placeholder="Enlace de la transmisión en vivo (opcional)">
-  <button id="openStream">Mostrar al lado</button>
-  <button id="closeStream" title="Quitar el video" aria-label="Quitar el video"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
-  <label>Voz:
-  <select id="engine" title="Motor de reconocimiento de voz">
-    <option value="whisper">En este ordenador (Whisper, privado)</option>
-    <option value="chrome">Chrome (envía el audio a Google)</option>
-  </select></label>
-  <label id="saveWrap" title="Guarda en este Mac el audio y el texto de cada frase para corregirlos y entrenar el modelo (solo motor Whisper)">
-    <input type="checkbox" id="saveTraining"> Guardar para entrenamiento <b id="savedInfo"></b></label>
-  <a href="/corregir" target="_blank" id="corregirLink" title="Abrir la herramienta para corregir transcripciones">Corregir<svg class="ico" aria-hidden="true"><use href="#i-out"/></svg></a>
-  <a href="/sala" target="_blank" id="salaLink" title="Código QR y PIN para que los oyentes sigan la prédica en su móvil"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>Sala <b id="roomInfo"></b></a>
-  <label>Audio:
-  <select id="audioSource">
-    <option value="tab">De la transmisión (esta pestaña)</option>
-    <option value="mic">Micrófono</option>
-  </select></label>
-</div>
-<div id="readbar" class="cfg">
-  <label title="A qué ritmo aparece el texto traducido">Lectura:
-    <input type="range" id="readWpm" min="60" max="420" step="10">
-    <b id="readWpmLabel"></b></label>
-  <label title="Si te quedas atrás, el texto acelera un poco hasta alcanzar el directo">
-    <input type="checkbox" id="autoCatch"> Acelerar si me retraso</label>
-  <label><input type="checkbox" id="guideOn"> Línea guía</label>
-  <label title="Altura de la línea guía">Altura:
-    <input type="range" id="guidePos" min="15" max="85" step="1"></label>
-  <label title="«Idea»: un modelo de lenguaje local resume en una frase lo que se está diciendo (necesita Ollama)">Ver:
-    <select id="viewMode">
-      <option value="literal">Traducción</option>
-      <option value="both">Traducción e idea</option>
-      <option value="ideas">Solo ideas</option>
-    </select></label>
-</div>
-<div id="layout">
-  <div id="videoPane">
-    <iframe id="videoFrame" title="Transmisión en vivo" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-forms" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-    <p class="hint">Si el video no carga, esa página no permite mostrarse dentro de otra: ábrela en otra pestaña y elige esa pestaña al compartir el audio.</p>
-  </div>
-  <div id="splitter" title="Arrastra para cambiar el tamaño"></div>
-  <main>
-    <div id="spoken" class="sr" aria-live="polite" aria-label="Traducción"></div>
-    <div id="source"></div>
-    <div id="ideaPanel"></div>
-    <div id="targetWrap">
-      <div id="target"><p class="empty">Pega el enlace de la transmisión (opcional), pulsa «Empezar» y la traducción aparecerá aquí en tiempo real.</p></div>
-      <div id="guide"><div id="guideHandle" title="Arrastra para mover la línea"><svg class="ico" aria-hidden="true"><use href="#i-updown"/></svg></div></div>
-    </div>
-  </main>
+    <label class="linea"><input type="checkbox" id="liveInterim" checked> Traducir mientras habla (más rápido; el texto gris puede cambiar)</label>
+    <label class="linea">Cada <input type="number" id="interimMs" min="150" max="3000" step="50"> ms</label>
+    <div class="campo"><label for="whisperUrl">Dirección del servidor</label><input type="text" id="whisperUrl"></div>
+    <p class="hint">Normalmente no hay que tocarla. El servidor se arranca con <code>npm start</code>.</p>
+  </section>
 </div>
 
 <script>
@@ -346,7 +455,7 @@
     viewMode: $("viewMode"), ideaPanel: $("ideaPanel"),
     readWpm: $("readWpm"), readWpmLabel: $("readWpmLabel"), autoCatch: $("autoCatch"),
     guideOn: $("guideOn"), guidePos: $("guidePos"), guide: $("guide"), guideHandle: $("guideHandle"),
-    catchup: $("catchup"), recChip: $("recChip"), roomChip: $("roomChip"), spoken: $("spoken"),
+    catchup: $("catchup"), recChip: $("recChip"), spoken: $("spoken"),
     terms: $("terms").tBodies[0], termsPair: $("termsPair"), addTerm: $("addTerm"),
     runCheck: $("runCheck"), checks: $("checks"),
     audioSource: $("audioSource"), engine: $("engine"), whisperUrl: $("whisperUrl"), layout: $("layout"), videoFrame: $("videoFrame"), splitter: $("splitter")
@@ -407,6 +516,26 @@
   };
 
   // ---------- utilidades de interfaz ----------
+  // «inicio» (preparar), «directo» o «parado» (el texto sigue en pantalla). Los controles no se
+  // repiten: se mueven, así cada uno conserva su valor y su función en los tres momentos
+  function setModo() {
+    const modo = state.running ? "directo" : state.segments.length ? "parado" : "inicio";
+    if (document.body.dataset.modo === modo) return;
+    const foco = document.activeElement;
+    const ini = modo === "inicio";
+    const mover = (que, donde) => { if ($(que).parentElement !== $(donde)) $(donde).append($(que)); };
+    document.body.dataset.modo = modo;
+    mover("toggle", ini ? "enInicio" : "enBarra");
+    mover("campos", ini ? "camposInicio" : "camposAjustes");
+    mover("revision", ini ? "revisionInicio" : "revisionAjustes");
+    mover("acciones", modo === "parado" ? "accionesBarra" : "accionesAjustes");
+    if (modo === "directo" && !state.segments.length) showWaiting();
+    // Al mover o esconder el control enfocado se pierde el foco: se devuelve, o pasa a Empezar/Parar
+    if (foco && foco !== document.body && document.activeElement !== foco) foco.focus({ preventScroll: true });
+    if (foco && foco !== document.body && !foco.offsetParent) el.toggle.focus({ preventScroll: true });
+    padToGuide();
+  }
+  function showWaiting() { el.target.innerHTML = '<p class="empty">Esperando la primera frase…</p>'; }
   function setStatus(kind, text) {
     el.status.className = kind;
     el.statusText.textContent = text;
@@ -733,6 +862,7 @@
     const viaServer = state.serverTr && seq != null;
     const seg = { src, tgt: sameLang ? src : null, time: new Date() };
     state.segments.push(seg);
+    setModo();
     state.interimSrc = "";
     state.interimTgt = "";
     render();
@@ -927,8 +1057,6 @@
       applyServerTranslation(m);
     } else if (m.type === "room") {
       $("roomInfo").textContent = m.listeners ? `(${m.listeners})` : "";
-      el.roomChip.innerHTML = icon("phone") + Number(m.listeners);
-      el.roomChip.hidden = !m.listeners;
     } else if (m.type === "config_ok") {
       onConfigOk(m);
     } else if (m.type === "health") {
@@ -1028,6 +1156,9 @@
     const whisper = el.engine.value === "whisper";
     el.saveTraining.disabled = !whisper;
     el.saveWrap.classList.toggle("disabled", !whisper);
+    $("vozNota").textContent = whisper ? "La voz se reconoce en este ordenador, con Whisper."
+      : "Chrome envía el audio a Google para reconocer la voz.";
+    $("voz").classList.toggle("fuera", !whisper);
     // La herramienta de corrección solo existe si la página la sirve el servidor Whisper
     $("corregirLink").style.display = location.protocol.startsWith("http") ? "" : "none";
     $("salaLink").style.display = location.protocol.startsWith("http") ? "" : "none";
@@ -1121,6 +1252,7 @@
     }
     showBanner("");
     parseGlossary();
+    const conFoco = document.activeElement === el.toggle;   // desactivar el botón le quita el foco
     el.toggle.disabled = true;
 
     // Ambas peticiones se lanzan enseguida, dentro del clic del usuario,
@@ -1155,9 +1287,8 @@
     el.toggle.disabled = false;
     el.toggle.innerHTML = icon("stop") + "Parar";
     el.toggle.classList.add("running");
-    document.body.classList.add("directo");
-    padToGuide();
-    if (el.target.querySelector(".empty")) el.target.innerHTML = "";
+    setModo();
+    if (conFoco) el.toggle.focus({ preventScroll: true });
     requestWakeLock();
     if (useWhisper) {
       try {
@@ -1179,9 +1310,7 @@
 
   function stop({ keepAudio = false, flush = true } = {}) {
     state.running = false;
-    document.body.classList.remove("directo");
     if (state.alerting) showBanner("");
-    padToGuide();
     const r = state.recog;
     state.recog = null;
     if (r) { try { r.stop(); } catch { /* ignorar */ } }
@@ -1192,6 +1321,7 @@
     el.toggle.disabled = false;
     el.toggle.innerHTML = icon("play") + "Empezar";
     el.toggle.classList.remove("running");
+    setModo();
     setStatus("", "Detenido");
   }
 
@@ -1222,7 +1352,10 @@
     state.readSeg = 0; state.readWord = 0; state.readBudget = 0;
     idea.items = []; idea.context = []; idea.pending = []; renderIdeas();
     drawn.clear(); state.trWait.clear();
-    el.target.innerHTML = ""; setHtml(el.source, ""); el.spoken.textContent = "";
+    setHtml(el.source, ""); el.spoken.textContent = "";
+    showWaiting();
+    setModo();                                        // parado y sin texto: vuelve a preparar
+    if (!state.running) setStatus("", "Listo");
   });
   function setFont(px) {
     fontSize = Math.min(120, Math.max(18, px));
@@ -1236,12 +1369,13 @@
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
   });
-  el.openSettings.addEventListener("click", () => {
-    const open = el.settings.classList.toggle("open");
-    document.body.classList.toggle("todo", open);     // en directo, «Ajustes» enseña también las barras
+  function openSettings(open) {
+    el.settings.classList.toggle("open", open);
     el.openSettings.setAttribute("aria-expanded", String(open));
     padToGuide();
-  });
+  }
+  el.openSettings.addEventListener("click", () => openSettings(!el.settings.classList.contains("open")));
+  $("cambiarVoz").addEventListener("click", () => { openSettings(true); el.engine.focus(); });
   el.glossary.addEventListener("input", () => { store.set("glossary", el.glossary.value); parseGlossary(); showTerms(); });
   el.addTerm.addEventListener("click", () => termRow().querySelector("input").focus());
   el.runCheck.addEventListener("click", runCheck);
@@ -1310,6 +1444,7 @@
   function updateReadLabel() {
     const v = Number(el.readWpm.value);
     el.readWpmLabel.textContent = v >= UNLIMITED ? "sin límite" : `${v} pal/min`;
+    el.readWpm.setAttribute("aria-valuetext", el.readWpmLabel.textContent);
   }
   updateReadLabel();
   el.readWpm.addEventListener("input", () => { updateReadLabel(); store.set("readWpm", el.readWpm.value); });
@@ -1355,6 +1490,7 @@
   });
   // Atajos de teclado (fuera de campos de texto): flechas = velocidad, Fin = al día
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && el.settings.classList.contains("open")) { openSettings(false); el.openSettings.focus(); return; }
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       el.readWpm.value = String(Number(el.readWpm.value) + (e.key === "ArrowUp" ? 10 : -10));
@@ -1385,6 +1521,7 @@
   el.engine.addEventListener("change", () => {
     updateSaveAvailability();
     store.set("engine", el.engine.value);
+    showBanner("");                                   // el aviso del motor anterior ya no vale
     if (el.engine.value === "whisper" && trCode(el.src.value) !== serverSrc()) {
       el.src.value = serverSrc() === "de" ? "de-CH" : serverSrc();
       store.set("srcLang", el.src.value);

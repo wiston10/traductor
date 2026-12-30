@@ -13,13 +13,14 @@ La herramienta **no** debe ser imprescindible: si falla, nadie lo nota.
 - [ ] Mac **enchufado**, sobre una superficie dura y fresca (no sobre tela). Cerrar programas que no se usen.
 - [ ] Abrir **Ollama**.
 - [ ] Doble clic en **`Traductor.command`** (arranca también la sala y abre Chrome).
-- [ ] **Ajustes → Comprobar que todo está listo**: habla unos segundos; mira micrófono, voz, traducción,
+- [ ] **Comprobar que todo está listo** (debajo de «Empezar»): habla unos segundos; mira micrófono, voz, traducción,
       móviles, memoria y disco.
 - [ ] Chrome: **http://localhost:8765**
   - Idiomas: **Alemán (Suiza)** → **Español**
-  - Voz: **En este ordenador (Whisper, privado)** · Audio: **De la transmisión** o **Micrófono**
-  - Ver: **Traducción e idea** · Lectura: ~170 pal/min · Línea guía activada
-  - (opcional, con permiso) **Guardar para entrenamiento**
+  - Audio: **De la transmisión** o **Micrófono**
+  - En **Ajustes**: Voz **En este ordenador (Whisper, privado)** · Ver **Traducción e idea** · Línea guía activada
+  - (opcional, con permiso) **Ajustes → Guardar para entrenamiento**
+  - Ya en directo, en la barra: Lectura ~170 pal/min
 - [ ] Prueba de 1 minuto con el audio real (alabanza o anuncios): aparece texto y traducción.
 
 ### Si se prueba también la sala de móviles (paso 5)

@@ -21,7 +21,7 @@ Si mueves o publicas la página, copia también la carpeta `js`.
 1. Abre la página en Chrome:
    - en local: `cd apps/web && python3 -m http.server 8080` y abre http://localhost:8080
    - o publícala gratis en GitHub Pages / Netlify (debe ser https).
-2. En **Voz** elige **Chrome**, elige idiomas (por defecto Alemán → Español) y pulsa **Empezar**.
+2. En **Ajustes → Voz** elige **Chrome**, elige idiomas (por defecto Alemán → Español) y pulsa **Empezar**.
 3. Permite el micrófono.
 4. En **Ajustes → Tus términos** escribe los nombres de tu iglesia: a la izquierda lo que se dice, a la
    derecha lo que hay que escribir. Con el servidor se aplican también a los móviles. «Editar todos los
@@ -48,10 +48,10 @@ La calidad depende sobre todo del audio: mejor un cable desde la mesa de sonido
 ## Ritmo de lectura y línea guía
 - **Lectura**: la traducción se hace al instante, pero el texto aparece palabra a palabra al
   ritmo elegido (60–400 palabras/min, o «sin límite» al tope). Hace una pausa breve en cada punto.
-- **Acelerar si me retraso**: si se acumula mucho texto pendiente, acelera suavemente (hasta 2,5×).
+- **Acelerar si me retraso** (en **Ajustes → Lectura**): si se acumula mucho texto pendiente, acelera suavemente (hasta 2,5×).
 - **Al día (N)**: muestra de golpe las N palabras pendientes. Se pone naranja si vas muy atrás.
 - **Línea guía** (naranja): la palabra que toca leer siempre queda justo encima. Se mueve con el
-  control «Altura» o arrastrando el círculo ↕.
+  control «Altura» (en **Ajustes → Lectura**) o arrastrando el círculo ↕.
 - Teclado: ↑/↓ cambia la velocidad, **Fin** = al día. Si mueves el texto con la rueda del ratón,
   el desplazamiento automático se pausa 6 segundos.
 - Idiomas: alemán, alemán (Suiza), francés, francés (Suiza), inglés, español, italiano, portugués.

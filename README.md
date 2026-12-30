@@ -59,12 +59,14 @@ evita que el Mac se duerma y abre la página en Chrome. Desde la Terminal es lo 
 `npm run start:sala`; con `npm start` funciona solo en este ordenador, sin móviles.
 La página está en **http://localhost:8765** (Google Chrome en ordenador).
 
-1. Pega el enlace del directo y pulsa **Mostrar al lado** (opcional).
+1. Elige los idiomas y de dónde viene el **Audio**. Si quieres ver el directo, pega su enlace y pulsa
+   **Mostrar al lado**. **Comprobar que todo está listo** revisa micrófono, voz, traducción y móviles.
 2. La voz se reconoce en este Mac (**Whisper**). Para una prédica en francés, inglés u otro idioma,
-   arranca con `npm start -- --model turbo --language fr`, o elige **Chrome** sabiendo que envía el audio a Google.
+   arranca con `npm start -- --model turbo --language fr`, o elige **Chrome** en **Ajustes → Voz** sabiendo que envía el audio a Google.
 3. Pulsa **Empezar** y, si usas el audio del directo, comparte la pestaña con **«Compartir audio»**.
-4. Ajusta el **ritmo de lectura** y la **línea guía**. Mientras transmites, la barra solo muestra lo
-   necesario; **Ajustes** enseña el resto.
+4. Mientras transmites, la barra solo tiene lo necesario: parar, tamaño de letra, ritmo de lectura y
+   «Al día». La línea guía, los idiomas, el audio y todo lo demás están en **Ajustes**.
+   Al parar, el texto se queda en pantalla para **Descargar**; con **Borrar** vuelves a la preparación.
 5. Mira el **semáforo** de arriba a la derecha: verde «Todo bien», naranja con retraso, rojo si algo falla.
 
 Si se corta la conexión con el servidor, la página vuelve a conectar sola y no pierde lo dicho (guarda
